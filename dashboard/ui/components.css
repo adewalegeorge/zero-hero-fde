@@ -9,6 +9,10 @@
   line-height: 1.45;
   color: var(--ink);
   background: var(--frame);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
 }
 
 .ui :focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--r-control); }
@@ -107,6 +111,7 @@
 
 /* Week card. */
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
+.week-card, .panel, .tag, .chip, .btn, .search, .tabs, .stat, .dots li, .icon-btn, .avatar { background-clip: padding-box; }
 .week-card { display: flex; flex-direction: column; gap: var(--s5); padding: var(--s5); border: var(--border); border-radius: var(--r-card); background: var(--week, var(--surface)); min-height: 330px; }
 .week-card header { display: flex; justify-content: space-between; align-items: flex-start; }
 .week-card h3 { margin: 0; font-size: var(--fs-card); font-weight: 500; line-height: 1.2; }
@@ -163,7 +168,7 @@
 .check-row .meta { color: var(--ink-muted); font-size: var(--fs-small); white-space: nowrap; }
 
 /* Empty state. */
-.empty { text-align: center; padding: var(--s7) var(--s5); border: 1.5px dashed var(--ink-muted); border-radius: var(--r-card); color: var(--ink-muted); }
+.empty { text-align: center; padding: var(--s7) var(--s5); border: var(--border-w) dashed var(--ink-muted); border-radius: var(--r-card); color: var(--ink-muted); }
 .empty strong { display: block; color: var(--ink); font-size: 20px; font-weight: 500; margin-bottom: var(--s2); }
 
 /* Responsive: stack the grid, then move the rail to the bottom. */

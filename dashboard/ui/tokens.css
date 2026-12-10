@@ -42,7 +42,9 @@
   --r-control: 14px;
   --r-pill: 999px;
 
-  --border: 1.5px solid var(--ink);
+  /* Whole pixels on standard screens: a 1.5 px line lands between pixels and looks jagged. */
+  --border-w: 2px;
+  --border: var(--border-w) solid var(--ink);
   --border-soft: 1px solid var(--line);
 
   --s1: 4px;
@@ -55,6 +57,9 @@
 
   --focus: 0 0 0 3px var(--accent);
 }
+
+/* High-density screens draw a crisp 1.5 px line, which matches the reference. */
+@media (min-resolution: 2dppx) { :root { --border-w: 1.5px; } }
 
 /* Week themes: set data-week on any container to recolor its cards and bars. */
 [data-week="1"] { --week: var(--yellow); --week-deep: var(--yellow-deep); }
