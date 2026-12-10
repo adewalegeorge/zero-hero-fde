@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Style guide · FDE learning environment</title>
+  <link rel="stylesheet" href="ui/tokens.css">
+  <link rel="stylesheet" href="ui/components.css">
+  <style>
+    .sg h2.sg-title { font-size: var(--fs-section); font-weight: 500; margin: var(--s7) 0 var(--s4); padding-top: var(--s5); border-top: var(--border-soft); }
+    .sg-row { display: flex; flex-wrap: wrap; gap: var(--s4); align-items: center; }
+    .swatch { width: 150px; border: var(--border); border-radius: var(--r-control); overflow: hidden; background: var(--surface); font-size: var(--fs-small); }
+    .swatch div { height: 64px; }
+    .swatch p { margin: 0; padding: var(--s2) var(--s3); min-height: 64px; }
+    .swatch code { font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--ink-muted); }
+    .type-sample { margin: 0 0 var(--s2); }
+    .sg-note { color: var(--ink-muted); max-width: 70ch; }
+  </style>
+</head>
+<body class="ui">
+  <div class="shell">
+    <div id="rail"></div>
+    <main class="canvas sg" id="main">
+      <div id="preview"></div>
+
+      <h2 class="sg-title">Colors</h2>
+      <p class="sg-note">Week colors group content. Orange marks things you can act on. Status colors always appear with a text label.</p>
+      <div class="sg-row" id="swatches"></div>
+
+      <h2 class="sg-title">Typography</h2>
+      <div id="type"></div>
+
+      <h2 class="sg-title">Buttons, links, tags, and chips</h2>
+      <div class="sg-row" id="controls"></div>
+
+      <h2 class="sg-title">Tabs</h2>
+      <p class="sg-note">Day pages split into these six tabs. Use the arrow keys to move between tabs.</p>
+      <div id="tabs-demo"></div>
+
+      <h2 class="sg-title">Progress, dots, and stat tiles</h2>
+      <div id="progress-demo"></div>
+
+      <h2 class="sg-title">Checklist and empty state</h2>
+      <div class="row-2-1" id="list-demo" style="margin-top:0"></div>
+    </main>
+  </div>
+  <script src="ui/components.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      var $ = function (id) { return document.getElementById(id); };
+
+      $("rail").outerHTML = UI.rail([
+        { href: "#", icon: "grid", label: "Overview", current: true },
+        { href: "#", icon: "folder", label: "Curriculum" },
+        { href: "#", icon: "pencil", label: "Scenarios" },
+        { href: "#", icon: "target", label: "Mock exam" },
+        { href: "#", icon: "book", label: "References" },
+        { href: "#", icon: "chart", label: "Progress" },
+        { href: "#", icon: "help", label: "How it works", utility: true },
+        { href: "#", icon: "gear", label: "Settings", utility: true }
+      ]);
+
+      // The preview uses the real curriculum, so you see how the overview reads with live content.
+      Promise.all([1, 2, 3].map(function (n) {
+        return fetch("../curriculum/week" + n + ".json").then(function (r) { return r.json(); });
+      })).then(function (weeks) {
+        var cards = weeks.map(function (w, i) {
+          var done = i === 0 ? 2 : 0;
+          return UI.weekCard({
+            week: w.week, theme: "Week " + w.week, title: w.title, done: done, total: w.days.length,
+            href: "#", bookmarked: i === 0,
+            dots: w.days.map(function (d, j) {
+              return { label: "D" + d.day_number, title: d.title, state: j < done ? "done" : j === done && i === 0 ? "active" : "todo" };
+            })
+          });
+        }).join("");
+
+        var upNext = weeks[0].days.slice(2, 7).map(function (d) {
+          return {
+            href: "#", title: String(d.day_number).padStart(2, "0") + ". " + d.title,
+            subtitle: (d.story && d.story.customer || "").replace(/ \(fictional\)/, ""),
+            middle: UI.tag(d.type, d.type === "lab" ? null : d.type === "review" ? "blue" : "purple"),
+            end: d.hours + " h"
+          };
+        });
+
+        $("preview").innerHTML =
+          UI.topBar({ user: "Learner", userDetail: "Day 3 of 21", alerts: 2, search: { placeholder: "Search days, readings, questions" } }) +
+          UI.sectionHeader("My weeks", UI.chipGroup([
+            { label: "All weeks", value: "all", pressed: true },
+            { label: "Week 1", value: "1" }, { label: "Week 2", value: "2" }, { label: "Week 3", value: "3" }
+          ], "Filter weeks")) +
+          '<div class="cards">' + cards + "</div>" +
+          '<div class="row-2-1">' +
+          UI.panel("Up next", UI.lessonTable(upNext, ["Day", "Type", "Time"]), '<a class="link" href="#">View all days</a>') +
+          UI.featureCard({
+            eyebrow: "Next milestone", tag: "Scenario drill", title: weeks[0].days[5].title,
+            note: "Exam domains it trains",
+            tags: ["Prompt engineering", "Context and reliability"],
+            cta: "Preview the drill", href: "#"
+          }) + "</div>";
+      }).catch(function () {
+        $("preview").innerHTML = UI.emptyState("Preview unavailable", "Open this page through python3 fde.py so it can read the curriculum.");
+      });
+
+      $("swatches").innerHTML = [
+        ["Ink", "--ink"], ["Muted ink", "--ink-muted"], ["Frame", "--frame"], ["Canvas", "--canvas"],
+        ["Accent", "--accent"], ["Accent strong", "--accent-strong"], ["Accent text", "--accent-text"],
+        ["Week 1", "--yellow"], ["Week 2", "--purple"], ["Week 3", "--blue"],
+        ["Success", "--success"], ["Warning", "--warning"], ["Danger", "--danger"]
+      ].map(function (s) {
+        var v = getComputedStyle(document.documentElement).getPropertyValue(s[1]).trim();
+        return '<div class="swatch"><div style="background:var(' + s[1] + ')"></div><p>' + s[0] + "<br><code>" + s[1] + " " + v + "</code></p></div>";
+      }).join("");
+
+      $("type").innerHTML = [
+        ["var(--fs-display)", 500, "Display: My weeks"],
+        ["var(--fs-card)", 500, "Card title: Foundations: single calls, done well"],
+        ["var(--fs-section)", 500, "Section title: Up next"],
+        ["var(--fs-body)", 400, "Body: Every Continue button opens the first unfinished tab of the first unfinished day."],
+        ["var(--fs-small)", 400, "Small: Harbor Mutual Insurance · 6 hours"]
+      ].map(function (t) {
+        return '<p class="type-sample" style="font-size:' + t[0] + ";font-weight:" + t[1] + '">' + UI.esc(t[2]) + "</p>";
+      }).join("");
+
+      $("controls").innerHTML =
+        UI.button("Continue") + UI.button("Start lab", { variant: "dark", icon: "arrow" }) +
+        UI.button("Reveal solution", { variant: "ghost", icon: "lock" }) + '<a class="link" href="#">View all days</a>' +
+        UI.tag("Week 1", "ink") + UI.tag("Scenario drill", "yellow") + UI.tag("Agentic architecture", "purple") +
+        UI.tag("Review", "blue") + UI.tag("Passing", "success") + UI.tag("Behind 1 day", "warning") + UI.tag("2 tests failing", "danger") +
+        UI.chipGroup([{ label: "All", value: "all", pressed: true }, { label: "Labs", value: "lab" }, { label: "Bookmarked", value: "bm" }], "Example filter") +
+        UI.bookmark("demo", false, "demo") + UI.bookmark("demo2", true, "demo two");
+
+      var tabItems = [
+        { id: "brief", label: "Brief", done: true, selected: true }, { id: "learn", label: "Learn", done: true },
+        { id: "lab", label: "Lab" }, { id: "quiz", label: "Quiz" }, { id: "solution", label: "Solution" }, { id: "notes", label: "Notes" }
+      ];
+      $("tabs-demo").innerHTML = UI.tabs(tabItems, "Day 3 sections") + tabItems.map(function (t) {
+        return '<div class="tabpanel" role="tabpanel" id="panel-' + t.id + '" aria-labelledby="tab-' + t.id + '"' + (t.selected ? "" : " hidden") + ">" +
+          '<p class="sg-note">The ' + t.label + " tab content appears here.</p></div>";
+      }).join("");
+      UI.bindTabs($("tabs-demo"));
+
+      $("progress-demo").innerHTML =
+        '<div data-week="2" style="max-width:420px;margin-bottom:var(--s5)">' + UI.progressBar("Lab tests", 7, 11, "passing") + "</div>" +
+        '<div style="margin-bottom:var(--s5)">' + UI.dotStack([
+          { label: "D1", state: "done" }, { label: "D2", state: "done" }, { label: "D3", state: "active" },
+          { label: "D4" }, { label: "D5" }, { label: "D6" }, { label: "D7" }], 4, "Week 1 days") + "</div>" +
+        '<div class="stats">' + UI.statTile("2 / 21", "Days complete") + UI.statTile("19 / 186", "Lab tests passing") +
+        UI.statTile("84%", "Quiz accuracy") + UI.statTile("1 day", "Behind schedule") + "</div>";
+
+      $("list-demo").innerHTML =
+        UI.panel("Learn", '<ul class="checklist">' +
+          UI.checkRow("r1", "Structured outputs", "Guarantees the shape of the response, so you don't parse prose.", "25 min", true) +
+          UI.checkRow("r2", "Building with the Claude API", "Academy course, sections on extraction.", "45 min", false) +
+          UI.checkRow("r3", "Prompt engineering overview", "Review the techniques before the lab.", "20 min", false) + "</ul>") +
+        UI.emptyState("No bookmarks yet", "Bookmark a day or a reading to find it here.");
+    })();
+  </script>
+</body>
+</html>

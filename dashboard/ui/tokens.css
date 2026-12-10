@@ -1,0 +1,62 @@
+/* Design tokens. docs/design/DESIGN.md explains each value and its contrast ratio. */
+:root {
+  --ink: #161616;
+  --ink-muted: #5c5c5c;
+  --frame: #2b2b2b;
+  --frame-muted: #b5b5b5;
+  --canvas: #f6f5f2;
+  --surface: #ffffff;
+  --line: #dedbd4;
+
+  --accent: #ff5a2e;
+  --accent-strong: #d63f12;
+  --accent-text: #c2410c;
+
+  --yellow: #ffd96a;
+  --yellow-deep: #e8bc3a;
+  --purple: #dcc3fa;
+  --purple-deep: #b28aea;
+  --blue: #bee6fa;
+  --blue-deep: #7ec8dc;
+
+  --success: #1f7a3d;
+  --success-bg: #dff3e4;
+  --warning: #8a5a00;
+  --warning-bg: #fdf0cc;
+  --danger: #b42318;
+  --danger-bg: #fde4e1;
+
+  --font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --fs-display: 34px;
+  --fs-card: 24px;
+  --fs-section: 22px;
+  --fs-body: 16px;
+  --fs-small: 14px;
+  --fs-micro: 12px;
+
+  --r-canvas: 40px;
+  --r-card: 28px;
+  --r-control: 14px;
+  --r-pill: 999px;
+
+  --border: 1.5px solid var(--ink);
+  --border-soft: 1px solid var(--line);
+
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 40px;
+
+  --focus: 0 0 0 3px var(--accent);
+}
+
+/* Week themes: set data-week on any container to recolor its cards and bars. */
+[data-week="1"] { --week: var(--yellow); --week-deep: var(--yellow-deep); }
+[data-week="2"] { --week: var(--purple); --week-deep: var(--purple-deep); }
+[data-week="3"] { --week: var(--blue); --week-deep: var(--blue-deep); }
