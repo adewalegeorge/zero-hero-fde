@@ -18,7 +18,7 @@
       "binding": "DB",
       "database_name": "fde-progress",
       // Replace with the id that "npx wrangler d1 create fde-progress" prints.
-      "database_id": "REPLACE_WITH_YOUR_DATABASE_ID"
+      "database_id": "c27eb822-3559-408e-9408-8f09eec99d09"
     }
   ],
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
@@ -26,6 +26,9 @@
     // Your Zero Trust team domain, for example "yourteam.cloudflareaccess.com".
     "ACCESS_TEAM_DOMAIN": "",
     // The Application Audience (AUD) tag of your Access application.
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "",
+    // Links each Access service token that fde.py sync uses to its owner's
+    // profile, as { "client id": "email address" }.
+    "SERVICE_TOKENS": {}
   }
 }
