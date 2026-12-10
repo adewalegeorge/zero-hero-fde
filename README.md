@@ -15,7 +15,7 @@ automated tests, a quiz, and a solution walkthrough you open after you try.
 | Curriculum | `curriculum/` | 21 days of stories, goals, readings, steps, quizzes, and solutions, plus customer scenarios and exam-style questions. |
 | Labs | `labs/` | 18 hands-on labs. You edit `exercise.py`; tests check your work offline. |
 | Progress watcher | `fde.py` | Runs your tests, records results, and compares your progress with the calendar. |
-| Dashboard | `dashboard/` | Interactive view of the plan: checklists, quizzes, scenarios, mock exam, and progress. |
+| Dashboard | `dashboard/` | Interactive view of the plan: checklists, quizzes, scenarios, mock exam, progress, and a review of the questions you got wrong. |
 | References | `docs/REFERENCES.md` | Every Anthropic source the program uses. Each link was checked on 8 December 2026. |
 
 ## Quick start

@@ -32,6 +32,8 @@
   var watching = null;    // Whether the server also reruns tests on save; null if unknown.
   var examState = null;   // The mock exam in progress.
   var homeFilter = "all";
+  var reviewFilter = "all";
+  var reviewOpen = {}; // Mistake cards whose answer stays shown after a wrong retry.
   var plan = null;        // From progress/plan.json, written by the setup screen.
   var sched = null;       // Program day number -> {start, end} dates.
   var esc = UI.esc;
@@ -40,7 +42,7 @@
 
   function emptyState() {
     return { startDate: null, steps: {}, reads: {}, quiz: {}, scenarios: {}, exams: [],
-             examAnswers: {}, courses: {}, solutionsSeen: {}, notes: {}, visited: {},
+             examAnswers: {}, examPicks: {}, courses: {}, solutionsSeen: {}, notes: {}, visited: {},
              bookmarks: {}, settings: { name: "" }, quizDone: {}, updated: 0 };
   }
   function loadState() {
@@ -375,6 +377,7 @@
 
   function renderShell(view) {
     var w = view === "day" || view === "week";
+    if (view === "review") view = "progress";
     document.getElementById("rail").outerHTML = UI.rail([
       { href: "#/", icon: "grid", label: "Overview", current: view === "home" },
       { href: "#/week/" + ((nextDay("all") || {}).week || 1), icon: "folder", label: "Curriculum", current: w },
@@ -429,6 +432,7 @@
     else if (view === "exam") html = viewExam();
     else if (view === "references") html = viewReferences();
     else if (view === "progress") html = viewProgress();
+    else if (view === "review") html = viewReview();
     else if (view === "settings") html = viewSettings();
     else if (view === "help") html = viewHelp();
     else if (view === "welcome") html = viewWelcome();
@@ -834,7 +838,7 @@
       if (ok) correct++;
       by[q.domain] = by[q.domain] || { c: 0, t: 0 };
       by[q.domain].t++; if (ok) by[q.domain].c++;
-      if (e.answers[i] != null) state.examAnswers[q.qid] = ok;
+      if (e.answers[i] != null) { state.examAnswers[q.qid] = ok; state.examPicks[q.qid] = e.answers[i]; }
     });
     state.exams.push({ ts: Date.now(), total: e.qs.length, correct: correct, byDomain: by });
     save();
@@ -858,9 +862,94 @@
     return UI.sectionHeader("Mock exam result") + '<div class="exam-top">' +
       UI.panel("Score", '<div class="score">' + p + "%</div><p>" + e.correct + " of " + e.qs.length + " correct. " +
         (p >= 72 ? "That's at or above the passing line." : "The passing line is about 72%. Review the explanations, then revisit the matching days.") + "</p>" +
-        UI.button("New attempt", { attrs: { id: "exam-again" } })) +
+        '<div class="row">' + UI.button("New attempt", { attrs: { id: "exam-again" } }) +
+        UI.button("Review my mistakes", { variant: "ghost", href: "#/review" }) + "</div>") +
       UI.panel("By domain", doms) + "</div>" +
       '<h2 style="margin:var(--s6) 0 var(--s4)">Review every question</h2><div class="review-grid">' + review + "</div>";
+  }
+
+  // ---------------------------------------------------------------- mistakes
+
+  // The day's first exam task is its main topic, so a day quiz question counts
+  // toward that task's domain. Mock-exam questions name their own domain.
+  function leadDomain(d) {
+    var t = (d.exam_tasks || [])[0];
+    return t == null ? 0 : parseInt(String(t).split(".")[0], 10);
+  }
+  // Every question whose latest answer is wrong: day quiz answers you haven't
+  // cleared, and mock-exam questions you missed in your latest attempt with them.
+  function mistakes() {
+    var out = [];
+    days.forEach(function (d) {
+      (d.quiz || []).forEach(function (q, qi) {
+        var a = (state.quiz[d.id] || {})[qi];
+        if (a != null && a !== q.answer) {
+          out.push({ key: d.id + "-" + qi, kind: "quiz", day: d, qi: qi, q: q, pick: a, domain: leadDomain(d) });
+        }
+      });
+    });
+    allExamQuestions().forEach(function (q) {
+      if (state.examAnswers[q.qid] === false) {
+        var pick = state.examPicks[q.qid];
+        out.push({ key: q.qid, kind: "exam", q: q, pick: pick == null ? null : pick, domain: q.domain });
+      }
+    });
+    return out;
+  }
+  function mistakeCard(m) {
+    var q = m.q;
+    var source = m.kind === "quiz" ?
+      '<a class="tag" href="' + dayHref(m.day, "quiz") + '">Day ' + m.day.day_number + " quiz</a>" :
+      UI.tag("Mock exam") + (q.scenario ? UI.tag(q.scenario) : "");
+    var opts = q.options.map(function (o, oi) {
+      var id = "rv-" + m.key + "-" + oi;
+      return '<label class="opt" for="' + id + '"><input type="radio" name="rv-' + esc(m.key) + '" id="' + id + '" value="' + oi + '" data-retry="' + esc(m.key) + '">' +
+        "<span>" + rich(o) + (oi === m.pick ? " " + UI.tag("Your last answer", "danger") : "") + "</span></label>";
+    }).join("");
+    return '<div class="quiz-q mistake"><div class="row">' + source + "</div>" +
+      '<fieldset><legend>' + rich(q.q) + "</legend>" + opts + "</fieldset>" +
+      '<details class="answer"' + (reviewOpen[m.key] ? " open" : "") + "><summary>Show the answer</summary>" +
+      '<p class="small"><strong>Correct answer:</strong> ' + rich(q.options[q.answer]) + '</p><div class="why">' + rich(q.why || "") + "</div></details></div>";
+  }
+  function viewReview() {
+    var all = mistakes();
+    var head = UI.sectionHeader("Review my mistakes", UI.button("Back to progress", { variant: "ghost", href: "#/progress" }));
+    var intro = '<p class="muted prose">Every day quiz and mock exam question whose latest answer is wrong, grouped by exam domain. ' +
+      "Choose an answer to try again. A correct answer takes the question off this list.</p>";
+    if (!all.length) {
+      return head + intro + UI.emptyState("Nothing to review", "Questions you get wrong in day quizzes and mock exams appear here.");
+    }
+    var doms = (program.exam.domains || []).map(function (d) { return { n: d.n, name: d.n + ". " + d.name }; });
+    if (all.some(function (m) { return !doms.some(function (d) { return d.n === m.domain; }); })) doms.push({ n: 0, name: "Other questions" });
+    var count = function (n) { return all.filter(function (m) { return m.domain === n; }).length; };
+    if (reviewFilter !== "all" && !count(reviewFilter)) reviewFilter = "all";
+    var chips = UI.chipGroup([{ label: "All domains (" + all.length + ")", value: "all", pressed: reviewFilter === "all" }].concat(
+      doms.filter(function (d) { return count(d.n); }).map(function (d) {
+        return { label: "Domain " + (d.n || "other") + " (" + count(d.n) + ")", value: String(d.n), pressed: reviewFilter === d.n };
+      })), "Filter by domain");
+    var groups = doms.filter(function (d) { return count(d.n) && (reviewFilter === "all" || reviewFilter === d.n); }).map(function (d) {
+      var ms = all.filter(function (m) { return m.domain === d.n; });
+      return '<section class="mistake-group"><h2>' + esc(d.name) + ' <span class="muted">(' + ms.length + ")</span></h2>" +
+        '<div class="review-grid">' + ms.map(mistakeCard).join("") + "</div></section>";
+    }).join("");
+    return head + intro + chips + groups;
+  }
+  function retryMistake(key, pick) {
+    var m = mistakes().filter(function (x) { return x.key === key; })[0];
+    if (!m) return;
+    var ok = pick === m.q.answer;
+    if (m.kind === "quiz") {
+      state.quiz[m.day.id] = state.quiz[m.day.id] || {};
+      state.quiz[m.day.id][m.qi] = pick;
+      markQuizzesDone();
+    } else {
+      state.examAnswers[m.q.qid] = ok;
+      state.examPicks[m.q.qid] = pick;
+    }
+    if (ok) delete reviewOpen[key]; else reviewOpen[key] = true;
+    save();
+    toast(ok ? "Correct. That question is off your list." : "Not quite. Read the explanation, then try again.");
+    render();
   }
 
   // ---------------------------------------------------------------- references
@@ -914,7 +1003,8 @@
       return '<tr><td><a href="' + dayHref(d, "lab") + '">Day ' + d.day_number + "</a></td><td>" + esc(d.title) + "</td><td>" + (r.total ? r.passed + "/" + r.total : "—") + "</td><td>" + tag +
         "</td><td>" + esc(r.runs || 0) + "</td><td>" + esc(r.first_passed ? r.first_passed.replace("T", " ") : "—") + "</td></tr>";
     }).join("");
-    return UI.sectionHeader("Progress") +
+    var wrong = mistakes().length;
+    return UI.sectionHeader("Progress", UI.button(wrong ? "Review my mistakes (" + wrong + ")" : "Review my mistakes", { variant: "dark", href: "#/review" })) +
       '<div class="stats">' + UI.statTile(overall + "%", "Overall progress") +
         UI.statTile(days.filter(dayDone).length + " / " + days.length, "Days complete") +
         UI.statTile(passing + " / " + labs.length, "Labs passing") +
@@ -1087,6 +1177,18 @@
       });
     });
 
+    if (view === "review") {
+      root.querySelectorAll("[data-filter]").forEach(function (c) {
+        c.addEventListener("click", function () {
+          var v = c.getAttribute("data-filter");
+          reviewFilter = v === "all" ? "all" : parseInt(v, 10);
+          render();
+        });
+      });
+      root.querySelectorAll("input[data-retry]").forEach(function (r) {
+        r.addEventListener("change", function () { retryMistake(r.getAttribute("data-retry"), +r.value); });
+      });
+    }
     if (view === "home") {
       root.querySelectorAll("[data-filter]").forEach(function (c) {
         c.addEventListener("click", function () {
