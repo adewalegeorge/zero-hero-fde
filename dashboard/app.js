@@ -1614,7 +1614,9 @@
       bindShell();
       render();
       window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
-      setInterval(function () { refreshProgress(false); }, POLL_MS);
+      // Skips checks while the tab is hidden, and checks at once when you come back.
+      setInterval(function () { if (!document.hidden) refreshProgress(false); }, POLL_MS);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshProgress(false); });
     }).catch(function (e) {
       view.innerHTML = UI.panel("Couldn't load the curriculum", "<p>" + esc(e.message) + "</p>");
     });
