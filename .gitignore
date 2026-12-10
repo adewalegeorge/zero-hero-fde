@@ -12,3 +12,8 @@ progress/*
 .DS_Store
 .venv/
 .env
+
+# Wrangler build and local development files.
+.wrangler/
+node_modules/
+.dev.vars
