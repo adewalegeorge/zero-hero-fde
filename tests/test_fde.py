@@ -228,6 +228,15 @@ def test_python_and_javascript_agree_on_schedules_and_locks(tmp_path):
         py = {str(n): [a.isoformat(), b.isoformat()] for n, (a, b) in fde.schedule(plan).items()}
         assert py == js_schedule, plan
 
+    # Each day's sessions add up to its hours, run from its start to its end,
+    # and fall only on study days.
+    hours = {d["day_number"]: float(d.get("hours", 6)) for d in days}
+    for plan, js_schedule, js_sessions in zip(plans, js["schedules"], js["sessions"]):
+        for n, parts in js_sessions.items():
+            assert abs(sum(h for _, h in parts) - hours[int(n)]) < 1e-6, (plan, n)
+            assert parts[0][0] == js_schedule[n][0] and parts[-1][0] == js_schedule[n][1], (plan, n)
+            assert all(fde.study_day(plan, datetime.date.fromisoformat(d)) for d, _ in parts), (plan, n)
+
     for p, js_blockers in zip(progresses, js["blockers"]):
         brow = {"quiz": p["quiz"], "quizDone": p["quizDone"]}
         prog = {"labs": p["labs"]}

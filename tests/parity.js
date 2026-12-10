@@ -22,6 +22,13 @@ const schedules = input.plans.map((plan) => {
   return out;
 });
 
+const sessions = input.plans.map((plan) => {
+  const s = logic.buildSchedule(days, plan);
+  const out = {};
+  Object.keys(s).forEach((n) => { out[n] = s[n].sessions.map((x) => [iso(x.date), x.hours]); });
+  return out;
+});
+
 const blockers = input.progress.map((p) => {
   const out = {};
   days.forEach((d) => {
@@ -31,4 +38,4 @@ const blockers = input.progress.map((p) => {
   return out;
 });
 
-process.stdout.write(JSON.stringify({ schedules, blockers }));
+process.stdout.write(JSON.stringify({ schedules, sessions, blockers }));
