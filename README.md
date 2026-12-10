@@ -87,8 +87,8 @@ dashboard and take a mock exam.
 ## Optional: host the dashboard online
 
 To use the dashboard from any device, you can host it for free on Cloudflare,
-behind a sign-in only you can pass. Your labs still run on your computer. See
-[Host the dashboard on Cloudflare](docs/HOSTING.md).
+behind a sign-in. Each person you let in gets their own profile. Labs still
+run on your own computer. See [Host the dashboard on Cloudflare](docs/HOSTING.md).
 
 ## Optional: call the real API
 

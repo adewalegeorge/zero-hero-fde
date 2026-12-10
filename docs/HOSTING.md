@@ -2,8 +2,12 @@
 
 You can put the dashboard online for free, so you can use it from any device
 and your progress follows you. A Cloudflare Worker serves the dashboard and
-stores your progress, plan, and journal in a D1 database. Cloudflare Access
-puts a sign-in in front of it, so only you can open it.
+stores progress, plans, and journals in a D1 database. Cloudflare Access puts a
+sign-in in front of it, so only the people you allow can open it.
+
+Each person who signs in gets their own profile, kept under the email address
+they sign in with. Nobody can see or change another person's progress, plan,
+journal, or lab results.
 
 Your lab code still runs on your computer. To show test results on the hosted
 dashboard, run `python3 fde.py sync` after you test.
@@ -13,6 +17,8 @@ dashboard, run `python3 fde.py sync` after you test.
 The Worker publishes only `dashboard/`, `curriculum/`, and
 `docs/REFERENCES.md`. `.assetsignore` leaves out everything else, including
 `labs/`, the reference solutions, and `progress/`.
+
+Each person's profile holds their own copy of these files:
 
 | Local file | Hosted copy |
 | --- | --- |
@@ -64,7 +70,8 @@ The Worker publishes only `dashboard/`, `curriculum/`, and
       **Cloudflare Access**. If Cloudflare asks you to set up Zero Trust,
       choose a team name and the **Free** plan.
    1. Select **Manage Cloudflare Access**. Make sure the application's policy
-      allows only your email address.
+      allows only your email address, for now. To add other people later, see
+      [Add people](#add-people).
 
 1. Copy two values into the `vars` section of `wrangler.jsonc`:
 
@@ -92,6 +99,20 @@ The Worker checks the Access sign-in itself, as well as Access checking it in
 front. If you later add a custom domain and forget to protect it, the Worker
 still refuses to read or write your progress there.
 
+## Add people
+
+1. In Zero Trust, open your Access application and edit its policy.
+1. Add each person's email address to the **Include** rule. The Zero Trust
+   Free plan allows up to 50 people.
+1. Send them your address. They sign in with a code sent to their email, and
+   start with an empty profile and the setup screen.
+
+To remove someone, take their address out of the policy. Their profile stays in
+the database, but nobody can reach it.
+
+Each profile's browser copy is also kept apart, so people can share a
+computer. Each person signs out from **Settings** with **Sign out**.
+
 ## Move your existing progress
 
 The hosted dashboard starts empty, apart from what your browser already holds.
@@ -113,6 +134,16 @@ The hosted dashboard starts empty, apart from what your browser already holds.
    **Client Secret**. Cloudflare shows the secret only once.
 1. Open your Access application, and add a policy with the action
    **Service Auth** that includes that service token.
+1. A service token isn't a person, so link it to your profile. In
+   `wrangler.jsonc`, add its client ID and your email address to
+   `SERVICE_TOKENS`, then run `npx wrangler deploy`:
+
+   ```jsonc
+   "SERVICE_TOKENS": { "your-client-id.access": "you@example.com" }
+   ```
+
+   The client ID isn't secret, so it's safe in `wrangler.jsonc`. Each person
+   who uses `fde.py sync` needs their own service token and their own line.
 1. Add these to your shell profile, such as `~/.zshrc`, with your own values:
 
    ```sh
@@ -121,7 +152,7 @@ The hosted dashboard starts empty, apart from what your browser already holds.
    export FDE_ACCESS_CLIENT_SECRET="your-client-secret"
    ```
 
-   Don't commit them. Anyone with the token can read and change your progress.
+   Don't commit them. Anyone with the token can read and change your profile.
 
 1. Run:
 
@@ -159,6 +190,9 @@ To try the Worker without deploying it:
    ```
 
 1. Run `npx wrangler dev` and open `http://localhost:8787`.
+
+Without a sign-in, everything goes to a profile called `dev@localhost`. To try
+another profile, add `DEV_USER=someone@example.com` to `.dev.vars` and restart.
 
 `ALLOW_LOCAL_DEV` skips the sign-in only on `localhost`, so it can't open the
 deployed site, even if it's set there by mistake. Wrangler stores the local

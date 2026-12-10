@@ -50,9 +50,9 @@ beforeEach(() => {
   env = { DB: fakeD1(), ACCESS_TEAM_DOMAIN: "team.cloudflareaccess.com", ACCESS_AUD: AUD, CF_VERSION_METADATA: { id: "v-123" } };
 });
 
-async function call(path, { method = "GET", body, headers = {}, auth = true, site = SITE } = {}) {
+async function call(path, { method = "GET", body, headers = {}, auth = true, site = SITE, as = {} } = {}) {
   const h = { ...headers };
-  if (auth) h["Cf-Access-Jwt-Assertion"] = await token();
+  if (auth) h["Cf-Access-Jwt-Assertion"] = await token(as);
   if (body !== undefined) {
     h["Content-Type"] = h["Content-Type"] || "application/json";
     h.Origin = h.Origin || site;
@@ -81,13 +81,14 @@ test("refuses everything until Access is configured", async () => {
 
 test("skips Access only for local development on a local address", async () => {
   env.ALLOW_LOCAL_DEV = "1";
-  assert.equal((await call("/api/status", { auth: false, site: "http://localhost:8787" })).status, 200);
+  const r = await call("/api/status", { auth: false, site: "http://localhost:8787" });
+  assert.equal((await r.json()).user, "dev@localhost");
   assert.equal((await call("/api/status", { auth: false })).status, 403);
 });
 
 test("reports the deployed version", async () => {
   const r = await call("/api/status");
-  assert.deepEqual(await r.json(), { watching: false, hosted: true, version: "v-123" });
+  assert.deepEqual(await r.json(), { watching: false, hosted: true, user: "me@example.com", version: "v-123" });
 });
 
 test("redirects the site root to the dashboard", async () => {
@@ -161,4 +162,38 @@ test("serves only the four progress files", async () => {
   assert.equal((await call("/progress/..%2Fwrangler.jsonc")).status, 404);
   assert.equal((await call("/progress/other.json")).status, 404);
   assert.equal((await call("/api/nothing")).status, 404);
+});
+
+const ADA = { email: "ada@example.com" }, GRACE = { email: "Grace@Example.com" };
+
+test("gives each person their own profile", async () => {
+  await call("/api/state", { method: "POST", body: { updated: 5, notes: { w1d1: "Ada's note" } }, as: ADA });
+  await call("/api/plan", { method: "POST", body: PLAN, as: ADA });
+  await call("/api/journal", { method: "POST", body: { text: "Ada's entry" }, as: ADA });
+  for (const name of ["state.json", "plan.json", "progress.json", "journal.md"]) {
+    assert.equal((await call("/progress/" + name, { as: GRACE })).status, 404, name);
+    assert.equal((await call("/progress/" + name, { as: ADA })).status, 200, name);
+  }
+  // Grace's older copy is hers alone, so Ada's newer one doesn't block it.
+  assert.equal((await call("/api/state", { method: "POST", body: { updated: 1 }, as: GRACE })).status, 204);
+  assert.match(await (await call("/progress/state.json", { as: ADA })).text(), /Ada's note/);
+  const status = await (await call("/api/status", { as: GRACE })).json();
+  assert.equal(status.user, "grace@example.com");
+});
+
+test("matches email addresses without regard to case", async () => {
+  await call("/api/journal", { method: "POST", body: { text: "hello" }, as: GRACE });
+  assert.equal((await call("/progress/journal.md", { as: { email: "grace@example.COM" } })).status, 200);
+});
+
+test("links a service token to its owner's profile", async () => {
+  env.SERVICE_TOKENS = JSON.stringify({ "abc.access": "Ada@example.com" });
+  const cli = { email: undefined, common_name: "abc.access" };
+  assert.equal((await call("/api/progress", { method: "POST", body: { labs: { w1d1: { passed: 3 } } }, as: cli })).status, 204);
+  const saved = await (await call("/progress/progress.json", { as: ADA })).json();
+  assert.equal(saved.labs.w1d1.passed, 3);
+  // A token nobody linked to a profile gets nothing.
+  assert.equal((await call("/api/status", { as: { email: undefined, common_name: "other.access" } })).status, 403);
+  env.SERVICE_TOKENS = { "abc.access": "ada@example.com" };
+  assert.equal((await call("/api/status", { as: cli })).status, 200);
 });
