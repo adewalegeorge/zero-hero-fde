@@ -7,7 +7,6 @@ at this file, `README.md`, and `docs/design/DESIGN.md`.
 
 1. Check the setup screen, the Nunito font, and the select menus in Chrome at
    phone, laptop, and wide-screen sizes. Fix what looks off.
-2. Add a GitHub Actions workflow that runs `python3 fde.py verify` on every push.
 
 ## End of week 1
 
