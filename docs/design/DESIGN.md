@@ -215,7 +215,9 @@ line length of about 75 characters.
    title and Brief tab, with a lock and the reason. A week's scenarios open with
    its review day, and the mock exam opens after day 7.
 8. **Alerts.** The status chip lists days behind schedule, labs in progress, and
-   today's day.
+   the days with a session today. Before your start date, on days off, and
+   between sessions, it shows your next session instead. Before you start, the
+   chip reads "Starts" and the date.
 9. **Bookmarks.** You can star days and readings, and filter by bookmarks.
 10. **Settings.** Display name, start date, theme, export and import, and reset.
 

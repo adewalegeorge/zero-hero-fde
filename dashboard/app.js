@@ -133,10 +133,33 @@
     var today = midnight(new Date());
     return 1 + days.filter(function (d) { return sched[d.day_number].end < today; }).length;
   }
-  function todayNumber() {
-    var n = programDay();
-    return n == null ? null : Math.max(1, Math.min(n, TOTAL_DAYS));
+  // Days with a session today. Short days can share a session, so there can be
+  // more than one. Empty before your start date, on days off, and after the
+  // plan ends.
+  function scheduledToday() {
+    if (!sched) return [];
+    var today = midnight(new Date());
+    // A day that spans a weekend isn't due on the days you don't study.
+    if (plan && !plan.study_days[today.getDay()]) return [];
+    return days.filter(function (d) { var s = sched[d.day_number]; return s.start <= today && today <= s.end; });
   }
+  function todayNumber() {
+    var on = scheduledToday();
+    var d = on.filter(function (x) { return !dayDone(x); })[0] || on[0];
+    return d ? d.day_number : null;
+  }
+  // The first day that ends after today, and the date of its next session. A day
+  // that started before today and continues after it is still next.
+  function nextScheduled() {
+    if (!sched) return null;
+    var today = midnight(new Date());
+    var d = days.filter(function (x) { return sched[x.day_number].end > today; })[0];
+    if (!d) return null;
+    var on = addDays(today, 1);
+    while (on < sched[d.day_number].start || (plan && !plan.study_days[on.getDay()])) on = addDays(on, 1);
+    return { day: d, date: on };
+  }
+  function planNotStarted() { return !!sched && midnight(new Date()) < sched[1].start; }
   function dateForDay(n) {
     if (!sched || !sched[n]) return null;
     var a = sched[n].start, b = sched[n].end;
@@ -278,6 +301,7 @@
   }
   function scheduleStatus() {
     if (!sched) return { text: "No plan yet" };
+    if (planNotStarted()) return { text: "Starts " + fmt(sched[1].start) };
     var b = behindDays().length;
     if (b) return { text: b + (b === 1 ? " day" : " days") + " behind", variant: "warning" };
     if (days.every(qualified)) return { text: "All days complete", variant: "success" };
@@ -335,8 +359,15 @@
       var r = labStatus(d);
       out.push({ text: "Day " + d.day_number + " lab: " + r.passed + " of " + r.total + " tests pass", href: dayHref(d, "lab"), tag: UI.tag("In progress", "warning") });
     });
-    var t = days.filter(function (d) { return d.day_number === todayNumber(); })[0];
-    if (t && !dayDone(t)) out.push({ text: "Today: day " + t.day_number + ", " + t.title, href: dayHref(t, firstOpenTab(t)), tag: UI.tag("Due today", "blue") });
+    var due = scheduledToday().filter(function (d) { return !dayDone(d); });
+    due.forEach(function (t) {
+      out.push({ text: "Today: day " + t.day_number + ", " + t.title, href: dayHref(t, firstOpenTab(t)), tag: UI.tag("Due today", "blue") });
+    });
+    var nx = nextScheduled();
+    if (!due.length && nx) {
+      out.push({ text: (planNotStarted() ? "Your plan starts " : "Next session ") + fmt(nx.date) + ": day " + nx.day.day_number + ", " + nx.day.title,
+        href: dayHref(nx.day, firstOpenTab(nx.day)), tag: UI.tag("Upcoming") });
+    }
     return out;
   }
 
