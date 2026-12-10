@@ -1,0 +1,1415 @@
+{
+  "week": 1,
+  "title": "Foundations: single calls, done well",
+  "theme": "Week 1 makes a single Claude call production-ready before you add tools or agents. You learn what Claude can and can't do, make the first platform decisions, and then build the layers every later system depends on: a correct call wrapper, explicit prompts with tags and examples, structured and validated output, evaluations that measure quality per segment, and cost and latency planning. It comes first because Anthropic's own guidance is to start with the simplest thing that works and measure it, and because most customer problems in weeks 2 and 3 trace back to a weak single call.",
+  "academy_courses": [
+    "ai-capabilities-and-limitations",
+    "ai-fluency-for-builders",
+    "claude-platform-model-foundations",
+    "choosing-the-right-claude-model",
+    "claude-with-the-anthropic-api"
+  ],
+  "exam_domains": [
+    1,
+    4,
+    5
+  ],
+  "outcomes": [
+    "Explain what Claude does well and where it needs a person, and make the four platform decisions for a customer.",
+    "Write a Messages API wrapper that handles `stop_reason`, multi-turn history, and cost.",
+    "Write prompts with explicit criteria, XML-tagged documents first and the question last, and targeted few-shot examples.",
+    "Extract structured data with JSON schemas, nullable fields, validation, and retry-with-feedback.",
+    "Build an eval harness with code-graded and model-graded checks, per-segment metrics, and baseline comparison.",
+    "Forecast cost and choose models, caching, and batch processing for each workload.",
+    "Run an extraction pilot end to end and report the numbers a steering group needs."
+  ],
+  "days": [
+    {
+      "id": "w1d1",
+      "day_number": 1,
+      "title": "API fundamentals and what Claude can and can't do",
+      "type": "lab",
+      "hours": 7,
+      "exam_tasks": [
+        "1.1",
+        "5.1"
+      ],
+      "story": {
+        "customer": "Harbor Mutual Insurance (fictional)",
+        "situation": "Harbor Mutual is a mid-size insurer that handles about 1,800 new claims a week. Its platform team built a quick prototype that calls Claude, but answers stop mid-sentence, follow-up questions forget the earlier conversation, and finance can't tell what the pilot costs. Leadership also asks a broader question: what can Claude do for claims, and what shouldn't it do?",
+        "ask": "Replace the prototype's call layer with a small, correct wrapper the team can build on, and explain the four platform decisions (entry point, capability features, model, and context) that shape everything after it."
+      },
+      "goals": [
+        "By the end of the day you can describe what Claude does well, where it fails, and which claims tasks need a person in the loop.",
+        "By the end of the day you can name the four platform decisions (entry point, capability features, model, and context) and make a first call on each for a customer.",
+        "By the end of the day you can send a Messages API request with a system prompt and read every text block in the response.",
+        "By the end of the day you can treat `stop_reason` as the source of truth for how a response ended.",
+        "By the end of the day you can keep a multi-turn conversation by resending the full history, including the assistant's content blocks.",
+        "By the end of the day you can turn `usage` into a cost estimate that finance can read."
+      ],
+      "learn": [
+        {
+          "title": "AI Capabilities and Limitations (Academy course)",
+          "url": "https://academy.claude.com/courses/ai-capabilities-and-limitations",
+          "source": "Anthropic Academy",
+          "minutes": 60,
+          "why": "Build an accurate mental model of what large language models do well and where they fail, so you set honest expectations with customers."
+        },
+        {
+          "title": "AI Fluency for Builders (Academy course)",
+          "url": "https://academy.claude.com/courses/ai-fluency-for-builders",
+          "source": "Anthropic Academy",
+          "minutes": 45,
+          "why": "Learn how builders decide what to delegate to Claude, how to describe the task, and how to judge the output."
+        },
+        {
+          "title": "Claude Platform and Model Foundations (Partner Academy course)",
+          "url": "https://anthropic.skilljar.com/",
+          "source": "Anthropic Academy",
+          "minutes": 59,
+          "why": "Partner Academy only, for Claude Partner Network members. If you can't open it, read the Models overview, the next item, instead. It frames the four platform decisions: entry point, capability features, model, and context."
+        },
+        {
+          "title": "Models overview (substitute if you can't open the Partner Academy course)",
+          "url": "https://platform.claude.com/docs/en/models/overview",
+          "source": "Claude Developer Platform docs",
+          "minutes": 20,
+          "why": "Covers the current models, their context windows, and their prices, which is the model half of the Partner Academy course."
+        },
+        {
+          "title": "Anthropic API fundamentals (GitHub course)",
+          "url": "https://github.com/anthropics/courses/tree/master/anthropic_api_fundamentals",
+          "source": "Anthropic Courses (GitHub)",
+          "minutes": 60,
+          "why": "Work through requests, message roles, multi-turn history, and response parameters in runnable notebooks."
+        },
+        {
+          "title": "Messages API reference",
+          "url": "https://platform.claude.com/docs/en/api/messages/create",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "Check the exact request and response fields, especially `content` blocks, `stop_reason`, and `usage`."
+        }
+      ],
+      "steps": [
+        "Take the AI Capabilities and Limitations course and write down three claims tasks Claude suits and two it shouldn't own without a person.",
+        "Take AI Fluency for Builders and the Claude Platform and Model Foundations course from the FDE learning path.",
+        "For Harbor Mutual, write one line for each platform decision: entry point (Claude API), capability features, model, and context.",
+        "Work through the API fundamentals notebooks, then skim the Messages API reference for `content`, `stop_reason`, and `usage`.",
+        "Open `labs/w1d1_api_fundamentals/README.md` and implement `extract_text()`, `ask()`, `Conversation`, and `estimate_cost()` in `exercise.py`.",
+        "Run `python3 fde.py test w1d1` until every test passes.",
+        "Read `SOLUTION.md` and compare it with your code. Note one thing you'd change."
+      ],
+      "lab": {
+        "id": "w1d1",
+        "path": "labs/w1d1_api_fundamentals",
+        "command": "python3 fde.py test w1d1",
+        "summary": "A small, correct call layer: text extraction, `stop_reason` checks, a stateful conversation, and a cost estimate."
+      },
+      "solution": {
+        "summary": "The solution reads every text block instead of `content[0]`, checks `stop_reason` before it trusts any text, resends the full history as content blocks on every turn, and prices `usage` per million tokens.",
+        "walkthrough": [
+          "`extract_text()` joins only blocks whose `type` is `text`, because a response can start with a `thinking` block.",
+          "`ask()` adds `system` only when you pass one, then raises `TruncatedResponse` on `max_tokens` and `Refused` on `refusal`. A truncated answer looks like a normal answer that stops early, so the caller must hear about it.",
+          "`Conversation` stores every turn and sends all of it on each call. The Messages API is stateless; the model remembers only what you resend.",
+          "The assistant turn is stored as content blocks, not a string, so the same class keeps working when responses contain `tool_use` blocks in week 2.",
+          "`estimate_cost()` multiplies input, output, and cache-read tokens by their per-million-token prices from `labs/common/models.py`."
+        ],
+        "pitfalls": [
+          "Reading `response.content[0].text` breaks as soon as a `thinking` block comes first.",
+          "Treating a `max_tokens` stop as success ships half-finished answers to users.",
+          "Appending only the assistant's text to history loses `tool_use` blocks later and breaks tool loops.",
+          "Forgetting that prices are per million tokens makes cost estimates wrong by a factor of a million."
+        ],
+        "fde_takeaway": "A customer's first bugs are almost always in this layer, and fixing them in the first week buys you the trust to work on the interesting problems."
+      },
+      "quiz": [
+        {
+          "q": "Harbor Mutual's prototype shows summaries that end mid-sentence, and no error appears in the logs. What's the most likely cause and fix?",
+          "options": [
+            "The response hit `max_tokens`; check `stop_reason` and raise `max_tokens` or ask for a shorter answer.",
+            "The model is overloaded; add retries with backoff.",
+            "The system prompt is too long; move it into the user message.",
+            "The SDK drops the last text block; read `content[-1]` instead."
+          ],
+          "answer": 0,
+          "why": "A `max_tokens` stop returns a normal-looking response that ends early, and `stop_reason` is the only reliable signal. Overload returns an error status, not a short answer. Moving the system prompt changes nothing about output length. The SDK doesn't drop blocks, and reading one block by index is the fragile pattern you're trying to remove."
+        },
+        {
+          "q": "A user asks a follow-up question and Claude answers as if the earlier turns never happened. What's wrong?",
+          "options": [
+            "The conversation ID expired on the server.",
+            "The model's context window is full.",
+            "The system prompt must repeat the earlier answers.",
+            "The code sends only the newest user message; the API is stateless, so you must resend the full history."
+          ],
+          "answer": 3,
+          "why": "The Messages API keeps no server-side conversation state, so the model sees only the messages you send. There's no conversation ID to expire. A full context window produces an error or truncation, not amnesia on turn two. Copying answers into the system prompt is a workaround that breaks the turn structure."
+        },
+        {
+          "q": "Why does the reference solution store the assistant turn as a list of content blocks instead of only its text?",
+          "options": [
+            "Block lists use fewer tokens than strings.",
+            "The API rejects string content in assistant turns.",
+            "Later responses can contain `tool_use` and `thinking` blocks that must go back unchanged in the next request.",
+            "Strings can't hold Unicode characters."
+          ],
+          "answer": 2,
+          "why": "Tool loops need the exact `tool_use` blocks in history so the matching `tool_result` makes sense, and some features need thinking blocks preserved. Token counts are about the same either way. The API accepts strings for simple turns. Strings hold Unicode without trouble."
+        },
+        {
+          "q": "Harbor Mutual's legal team asks whether Claude can decide claim denials on its own. Based on what you know about capabilities and limitations, what do you recommend?",
+          "options": [
+            "Yes, if you use the most capable model.",
+            "Use Claude to draft a recommendation with cited policy text, and keep a licensed adjuster as the decision maker.",
+            "Yes, if the prompt says to be careful.",
+            "No; Claude can't read policy documents."
+          ],
+          "answer": 1,
+          "why": "High-stakes, regulated decisions need human accountability, and models can make confident mistakes. Claude adds value by drafting and citing evidence that a person checks. A bigger model or a cautious prompt doesn't remove the need for accountability. Claude reads policy documents well, which is why the drafting role works."
+        },
+        {
+          "q": "Which of these is one of the four platform decisions you make early in an engagement?",
+          "options": [
+            "Which entry point to build on, such as the Claude API, a cloud platform, or Claude Code.",
+            "Which programming language the customer's frontend uses.",
+            "How many engineers to hire.",
+            "Which office the pilot team works from."
+          ],
+          "answer": 0,
+          "why": "The four decisions are entry point, capability features, model, and context. Frontend language, hiring, and office location matter to the project, but they aren't platform decisions about how you use Claude."
+        }
+      ],
+      "deliverable": "A tested call-layer module plus a one-page note for Harbor Mutual that states the four platform decisions and which claims tasks keep a person in the loop."
+    },
+    {
+      "id": "w1d2",
+      "day_number": 2,
+      "title": "Prompt engineering: criteria, tags, and examples",
+      "type": "lab",
+      "hours": 6,
+      "exam_tasks": [
+        "4.1",
+        "4.2"
+      ],
+      "story": {
+        "customer": "Harbor Mutual Insurance (fictional)",
+        "situation": "Claims operations lead Dana Ortiz runs 14 adjusters who triage about 1,800 new claims a week into four queues. A pilot prompt that said \"Classify this claim. Flag anything suspicious.\" sent 22% of claims to the Special Investigations Unit (SIU), which can investigate about 40 a week. The SIU manager says most referrals were large but ordinary claims.",
+        "ask": "Write a triage prompt that applies the adjusters' written criteria, gives a reason an adjuster can check, and returns a category the routing code can read without guessing."
+      },
+      "goals": [
+        "By the end of the day you can replace vague instructions with explicit criteria that say what counts and what doesn't.",
+        "By the end of the day you can structure a long prompt with XML tags, with documents first and the question last.",
+        "By the end of the day you can write two to four few-shot examples that show both the output format and the judgment on a hard case.",
+        "By the end of the day you can parse a tagged answer and reject any label that isn't allowed."
+      ],
+      "learn": [
+        {
+          "title": "Building with the Claude API (Academy course): prompt engineering sections",
+          "url": "https://academy.claude.com/courses/building-with-the-claude-api",
+          "source": "Anthropic Academy",
+          "minutes": 45,
+          "why": "See prompt techniques applied in code: clear instructions, XML tags, and examples."
+        },
+        {
+          "title": "Prompt engineering interactive tutorial (GitHub course)",
+          "url": "https://github.com/anthropics/courses/tree/master/prompt_engineering_interactive_tutorial",
+          "source": "Anthropic Courses (GitHub)",
+          "minutes": 90,
+          "why": "Practice being clear and direct, assigning roles, separating data with tags, and using examples."
+        },
+        {
+          "title": "Prompting best practices",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+          "source": "Claude Docs",
+          "minutes": 40,
+          "why": "Learn the current guidance on clarity, examples, XML tags, and putting long documents before the question."
+        },
+        {
+          "title": "Real world prompting (GitHub course)",
+          "url": "https://github.com/anthropics/courses/tree/master/real_world_prompting",
+          "source": "Anthropic Courses (GitHub)",
+          "minutes": 60,
+          "why": "See how production prompts for messy business tasks are structured and iterated."
+        }
+      ],
+      "steps": [
+        "Work through the prompt engineering sections of Building with the Claude API and chapters 1 to 7 of the interactive tutorial.",
+        "Read Prompting best practices. Note the guidance on long documents and on examples.",
+        "Rewrite \"flag anything suspicious\" as explicit SIU criteria: list the indicators that count and the signals that don't.",
+        "Open `labs/w1d2_prompt_engineering/README.md` and implement the functions in `exercise.py`.",
+        "Run `python3 fde.py test w1d2` until every test passes.",
+        "Write three boundary claims of your own (for example, a large claim filed late with no other indicator) and decide their correct category by hand.",
+        "Skim one notebook from Real world prompting and compare its structure with your prompt."
+      ],
+      "lab": {
+        "id": "w1d2",
+        "path": "labs/w1d2_prompt_engineering",
+        "command": "python3 fde.py test w1d2",
+        "summary": "A claims triage prompt builder with explicit criteria, XML-tagged documents first and the question last, few-shot examples, and a strict tag parser."
+      },
+      "solution": {
+        "summary": "Criteria live in data and name both the signals that put a claim in a category and the signals that must not. The request puts tagged documents first, then examples, then the claim, then the question, and the parser rejects any label outside the allowed set.",
+        "walkthrough": [
+          "`CATEGORIES` defines each category with concrete signals. `siu_referral` also lists what doesn't count alone: size, tone, and late reporting. That list is what cuts false positives.",
+          "`format_documents()` gives each document an index and a source, so policy text stays separate from instructions and the reasoning can cite its source.",
+          "`format_examples()` uses the same `<reason>` then `<category>` layout as the answer, and rejects unknown labels because a mislabelled example teaches the wrong rule.",
+          "`build_system_prompt()` holds the stable role, criteria, and output format, so they apply to every claim.",
+          "`build_claims_triage_prompt()` orders the user message as documents, examples, claim, and question. The question goes last because long-context prompts answer better that way. There's no assistant prefill.",
+          "`triage_claim()` checks `stop_reason`, parses the tags with a non-greedy regex, and raises `TriageError` for a missing or unknown category."
+        ],
+        "pitfalls": [
+          "Writing \"only flag high-confidence fraud\" and expecting precision to improve; confidence wording doesn't define fraud.",
+          "Putting the question before a long document, so the model reads the task and then thousands of tokens of policy text.",
+          "Writing examples in a different format from the one you parse.",
+          "Spending examples on typical cases instead of the boundary cases the model gets wrong.",
+          "Passing a free-text label such as \"probably fraud\" to routing code."
+        ],
+        "fde_takeaway": "Most \"it flags everything\" complaints are fixed with sharper criteria and two or three targeted examples, not a bigger model."
+      },
+      "quiz": [
+        {
+          "q": "After the SIU complaint, a teammate adds \"Be conservative and only flag claims you are very confident about\" to the prompt. Referrals barely change. What's the better fix?",
+          "options": [
+            "Add the same sentence in capital letters.",
+            "Define the SIU indicators that count and list the signals, such as claim size and tone, that don't count on their own.",
+            "Switch to a larger model.",
+            "Ask the model to output a confidence score and drop anything under 0.9."
+          ],
+          "answer": 1,
+          "why": "Explicit categorical criteria tell the model what fraud evidence looks like, which is what improves precision. Emphasis doesn't add information. A larger model still lacks the missing definition. Self-reported confidence isn't calibrated, so a threshold on it doesn't reliably remove false positives."
+        },
+        {
+          "q": "Your prompt includes a 40-page policy document and a one-line question. Where should the question go?",
+          "options": [
+            "After the document, at the end of the user message.",
+            "Before the document, so the model knows what to look for.",
+            "In the system prompt only.",
+            "In both places, with different wording."
+          ],
+          "answer": 0,
+          "why": "With long inputs, placing the query at the end, after the documents, improves answer quality. A question before 40 pages is far from where the model generates. The system prompt suits stable rules, not the per-request question. Different wordings in two places can conflict."
+        },
+        {
+          "q": "Adjusters say the triage reasons come back in three different formats. Detailed format instructions haven't helped. What's most effective?",
+          "options": [
+            "Lower the `max_tokens` limit.",
+            "Ask for a shorter answer.",
+            "Add the word \"consistently\" to the instructions.",
+            "Add two to four few-shot examples that show the exact format and reasoning, including a hard case."
+          ],
+          "answer": 3,
+          "why": "Few-shot examples are the most reliable way to get consistent format, and an ambiguous-case example also teaches judgment. A lower `max_tokens` risks truncation. Asking for shorter answers doesn't fix format. One more adjective doesn't help where detailed instructions already failed."
+        },
+        {
+          "q": "Why does the lab ask for `<reason>` before `<category>`?",
+          "options": [
+            "Tags must be in alphabetical order.",
+            "The parser can only read the last tag.",
+            "The model commits to a category after it writes down the evidence, which tends to improve accuracy and gives adjusters something to check.",
+            "It reduces input tokens."
+          ],
+          "answer": 2,
+          "why": "Reasoning first lets the answer follow from the evidence, and the reason is reviewable. Tag order has no alphabetical rule. The parser finds tags anywhere. The order of output tags doesn't change input tokens."
+        },
+        {
+          "q": "A colleague suggests prefilling the assistant turn with `<category>` to force the format. What do you tell them?",
+          "options": [
+            "Prefill is the recommended way to force format.",
+            "Prefill isn't supported on current models; use clear format instructions and examples, or structured outputs.",
+            "Prefill works only with streaming.",
+            "Prefill works only in the system prompt."
+          ],
+          "answer": 1,
+          "why": "Current models don't support assistant prefill, so the request fails or the technique doesn't apply. Format instructions, examples, and structured outputs are the supported ways to control output shape. Streaming and the system prompt have nothing to do with prefill."
+        }
+      ],
+      "deliverable": "A triage prompt module with written SIU criteria, three boundary-case examples, and passing tests that you could walk Dana's team through."
+    },
+    {
+      "id": "w1d3",
+      "day_number": 3,
+      "title": "Structured output and extraction",
+      "type": "lab",
+      "hours": 6,
+      "exam_tasks": [
+        "4.3",
+        "4.4"
+      ],
+      "story": {
+        "customer": "Harbor Mutual Insurance (fictional)",
+        "situation": "Harbor Mutual's intake team keys 600 first notice of loss (FNOL) emails a day into the claims system by hand. Raj Patel, who owns the claims API, will accept automated records only if every record passes the schema. Last quarter a vendor tool filled missing loss dates with the email date, and 300 claims had to be reopened.",
+        "ask": "Build an extractor that always returns valid JSON, uses `null` when the email doesn't state a value, and fixes its own mistakes before anything reaches the claims API."
+      },
+      "goals": [
+        "By the end of the day you can request schema-conformant JSON with `output_config` and a JSON schema.",
+        "By the end of the day you can design nullable fields and enums so the model has an honest way to say \"not stated\" or \"other\".",
+        "By the end of the day you can explain the difference between syntax errors, which structured outputs remove, and semantic errors, which need validation.",
+        "By the end of the day you can build a bounded retry loop that sends specific validation errors back to the model.",
+        "By the end of the day you can tell when a retry can't help because the information isn't in the source."
+      ],
+      "learn": [
+        {
+          "title": "Structured outputs",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+          "source": "Claude Docs",
+          "minutes": 30,
+          "why": "Learn how `output_config.format` with a JSON schema guarantees parseable, schema-conformant output, and which schema features are supported."
+        },
+        {
+          "title": "Define tools",
+          "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+          "source": "Claude Docs",
+          "minutes": 20,
+          "why": "See the other structured path: a tool with an input schema and `strict: true`, which the exam calls extraction through tool use."
+        },
+        {
+          "title": "Reduce hallucinations",
+          "url": "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "Learn why letting the model say \"I don't know\" and grounding answers in quotes reduces invented values."
+        },
+        {
+          "title": "Increase output consistency",
+          "url": "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "Review the techniques for keeping output format stable across many documents."
+        },
+        {
+          "title": "Claude Cookbooks",
+          "url": "https://github.com/anthropics/claude-cookbooks",
+          "source": "Claude Cookbooks",
+          "minutes": 30,
+          "why": "Browse the extraction and structured JSON examples to see the patterns in working code."
+        }
+      ],
+      "steps": [
+        "Read Structured outputs and Define tools. Write down which guarantees each gives you and which it doesn't.",
+        "Read Reduce hallucinations and list two techniques you'll use for Harbor Mutual's intake.",
+        "Open `labs/w1d3_structured_extraction/README.md` and study `CLAIM_SCHEMA`. Find each nullable field and explain why it's nullable.",
+        "Implement `validate()`, `semantic_errors()`, `build_request()`, `feedback_message()`, `check()`, and `extract_claim()`.",
+        "Run `python3 fde.py test w1d3` until every test passes.",
+        "Write a short note for Raj that states the contract: what the extractor guarantees, what it retries, and what goes to a person."
+      ],
+      "lab": {
+        "id": "w1d3",
+        "path": "labs/w1d3_structured_extraction",
+        "command": "python3 fde.py test w1d3",
+        "summary": "A claim extractor that requests JSON through `output_config`, validates it with a small schema validator plus semantic checks, and retries with specific error feedback."
+      },
+      "solution": {
+        "summary": "Nullable fields prevent fabrication, structured outputs remove syntax errors, and a separate validator catches semantic errors. On failure, the loop keeps the document in the conversation, appends the failed answer and the exact errors, and stops after a fixed number of attempts.",
+        "walkthrough": [
+          "`CLAIM_SCHEMA` keeps every field required but makes the ones a document may lack nullable, so the model must address each field and can still answer `null`.",
+          "`validate()` walks the schema recursively and returns errors that start with a JSON path. It checks `bool` before numbers, because Python treats `True` as an integer.",
+          "`semantic_errors()` checks rules that the schema can't express: date format, non-negative amount, and a detail when the loss type is `other`.",
+          "`build_request()` sends the schema through `output_config={\"format\": {\"type\": \"json_schema\", \"schema\": ...}}` and wraps the document in `<document>` tags.",
+          "`check()` parses, validates the shape, and only then runs semantic checks, so errors stay focused.",
+          "`extract_claim()` appends the failed answer as an assistant turn and a user turn listing every error, then tries again. After `max_retries + 1` calls it raises `ExtractionFailed` with the last errors so the caller can route the record to a person."
+        ],
+        "pitfalls": [
+          "Retrying with \"try again\" and no error details, which tends to repeat the same mistake.",
+          "Dropping the document from the retry to save tokens, so the model can't check its answer against the source.",
+          "Making every field required and non-nullable, which invites invented values.",
+          "Treating structured outputs as validation; they guarantee shape, not truth.",
+          "Retrying when the value isn't in the document; no number of retries can find it."
+        ],
+        "fde_takeaway": "Integration owners care about one promise, never send bad data, and a schema, a validator, and a bounded retry loop are how you keep it."
+      },
+      "quiz": [
+        {
+          "q": "With structured outputs on, every response parses and matches the schema, yet 3% of records have the repair estimate in `deductible`. What does this tell you?",
+          "options": [
+            "Structured outputs are broken; turn them off.",
+            "Add `additionalProperties: false`.",
+            "Structured outputs remove syntax errors, not semantic ones; add semantic checks and clearer field definitions or examples.",
+            "Increase `max_tokens`."
+          ],
+          "answer": 2,
+          "why": "A value in the wrong field is valid JSON of the right type, so only semantic checks and better guidance catch it. Structured outputs are working as designed. `additionalProperties` controls unknown keys, not field placement. Output length has nothing to do with it."
+        },
+        {
+          "q": "Some FNOL emails don't mention the loss date. The schema marks `incident_date` as a required string. What's the risk and the fix?",
+          "options": [
+            "No risk; the model will leave it empty.",
+            "The model may invent a plausible date to satisfy the schema; make the field nullable and tell the model to use null when it's not stated.",
+            "Change the field to an integer.",
+            "Remove the field from the schema."
+          ],
+          "answer": 1,
+          "why": "A required non-nullable field pushes the model to produce something, which is how fabricated dates appear. A nullable field gives an honest answer. Changing the type doesn't solve absence. Removing the field loses data the claims system needs when it's present."
+        },
+        {
+          "q": "Your retry loop has run three times on one email and `policy_effective_date` is still null. The date is only in an endorsement that wasn't attached. What should happen?",
+          "options": [
+            "Stop retrying, keep the null, and route the record to a person or fetch the missing document.",
+            "Retry five more times with stronger wording.",
+            "Tell the model to estimate the date from the email date.",
+            "Switch to a larger model and retry."
+          ],
+          "answer": 0,
+          "why": "Retries fix format and structure mistakes; they can't recover information that isn't in the input. More retries, stronger wording, or a bigger model only add cost or invite fabrication. Estimating from the email date is the exact failure Raj wants to prevent."
+        },
+        {
+          "q": "What should the retry message contain for the best chance of self-correction?",
+          "options": [
+            "Only \"That was wrong, try again.\"",
+            "A new, shorter version of the document.",
+            "The whole schema pasted again in the user message.",
+            "The original document, the failed extraction, and the specific validation errors."
+          ],
+          "answer": 3,
+          "why": "The model corrects best when it sees its mistake, the exact error, and the source together. A bare \"try again\" gives no direction. Changing the document removes evidence. The schema is already enforced through `output_config`, so repeating it adds tokens without new information."
+        },
+        {
+          "q": "Your extraction tool works on `claude-sonnet-5-5`, but on `claude-opus-5-5` a forced `tool_choice` returns a 400 error. What's the right change?",
+          "options": [
+            "Retry the same request until it succeeds.",
+            "Remove the schema from the tool.",
+            "Use `tool_choice` `auto` with `strict: true` on the tool, or use `output_config.format` with the schema.",
+            "Switch to prefill."
+          ],
+          "answer": 2,
+          "why": "Forced `tool_choice` isn't accepted on that model, so the same request keeps failing. Strict tools with `auto`, or the JSON schema output format, still give schema-conformant output. Removing the schema loses the guarantee, and prefill isn't supported on current models."
+        }
+      ],
+      "deliverable": "A validated claim extractor with retry-with-feedback and a one-paragraph contract for the claims API owner."
+    },
+    {
+      "id": "w1d4",
+      "day_number": 4,
+      "title": "Evaluations: measure before you ship",
+      "type": "lab",
+      "hours": 6,
+      "exam_tasks": [
+        "4.4",
+        "5.5"
+      ],
+      "story": {
+        "customer": "Harbor Mutual Insurance (fictional)",
+        "situation": "Your triage prompt looks better in demos, but Marcus Bell, Harbor Mutual's VP of claims, won't approve a rollout on demos. The SIU manager wants at least 80% precision on SIU referrals, and Marcus wants proof that no claim line gets worse. The claims team has labelled 240 historical claims for you.",
+        "ask": "Build an eval harness that turns the labels into accuracy, per-category accuracy, and SIU precision and recall, adds a model-graded check for reason quality, and compares the new prompt with the old one before Friday's steering meeting."
+      },
+      "goals": [
+        "By the end of the day you can write success criteria that are specific and measurable, such as \"SIU precision of at least 80% with recall of at least 70%\".",
+        "By the end of the day you can build a test set that includes edge cases and past failures, not only typical inputs.",
+        "By the end of the day you can choose between code-graded checks and a model-graded judge with a rubric and a structured verdict.",
+        "By the end of the day you can report per-category results and a confusion breakdown, and catch regressions that a better average hides.",
+        "By the end of the day you can explain why a judge needs calibration against human graders."
+      ],
+      "learn": [
+        {
+          "title": "Define success criteria and build evaluations",
+          "url": "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+          "source": "Claude Docs",
+          "minutes": 40,
+          "why": "Learn how to write measurable success criteria and design test cases, including edge cases, with code-graded and model-graded methods."
+        },
+        {
+          "title": "Building with the Claude API (Academy course): evaluation sections",
+          "url": "https://academy.claude.com/courses/building-with-the-claude-api",
+          "source": "Anthropic Academy",
+          "minutes": 45,
+          "why": "Watch an eval workflow built end to end in code, from dataset to grader to score."
+        },
+        {
+          "title": "Prompt evaluations (GitHub course)",
+          "url": "https://github.com/anthropics/courses/tree/master/prompt_evaluations",
+          "source": "Anthropic Courses (GitHub)",
+          "minutes": 120,
+          "why": "Practice code-graded and model-graded evals and compare prompt versions with numbers."
+        },
+        {
+          "title": "Demystifying evals for AI agents",
+          "url": "https://www.anthropic.com/research/demystifying-evals-for-ai-agents",
+          "source": "Anthropic Engineering",
+          "minutes": 25,
+          "why": "See how Anthropic thinks about graders, test sets, and reading eval results, which carries into week 2."
+        }
+      ],
+      "steps": [
+        "Read Define success criteria and build evaluations. Write three measurable criteria for Harbor Mutual's triage.",
+        "Work through the evaluation sections of Building with the Claude API and the first three notebooks of Prompt evaluations.",
+        "List ten edge cases for the triage eval set, such as late filing with no other indicator, ambiguous coverage, and missing amounts.",
+        "Open `labs/w1d4_evals/README.md` and implement the graders, `run_eval()`, `majority_baseline()`, the judge functions, and `compare()`.",
+        "Run `python3 fde.py test w1d4` until every test passes.",
+        "Read Demystifying evals for AI agents and note one idea you'll reuse in week 2.",
+        "Draft the three numbers for Marcus's steering meeting and the sentence that explains each."
+      ],
+      "lab": {
+        "id": "w1d4",
+        "path": "labs/w1d4_evals",
+        "command": "python3 fde.py test w1d4",
+        "summary": "An eval harness with exact-match and contains graders, per-category metrics, target-class precision and recall, a rubric-based judge, and a baseline comparison."
+      },
+      "solution": {
+        "summary": "Every metric is computed from one result row per case, so you can always drill from a number to the cases behind it. A judge with a rubric and a structured verdict plugs into the same harness, and the comparison blocks a change that improves the average but hurts a category.",
+        "walkthrough": [
+          "`exact_match()` and `contains()` normalize case and whitespace, so you measure judgment, not formatting.",
+          "`run_eval()` records predicted label, score, and pass status for each case. A crash becomes `__error__` with score 0 instead of being skipped.",
+          "Per-category accuracy and confusion counts show where errors are. In the test data, 67% overall hides 33% on property claims, all sent to SIU.",
+          "Target-class metrics report true positives, false positives, and false negatives. Precision and recall are `None` when undefined, because \"never predicted\" differs from \"always wrong\".",
+          "`majority_baseline()` sets the floor that any prompt must beat.",
+          "`build_judge_request()` wraps rubric, reference, and output in tags and asks for a JSON verdict with reasoning first. `parse_judge()` still validates it.",
+          "`compare()` lists fixes and regressions by case id and sets `ship` to false when any category gets worse, even if overall accuracy improves."
+        ],
+        "pitfalls": [
+          "Reporting only overall accuracy, which hides weak segments.",
+          "Building the test set only from clean, typical cases.",
+          "Using a model-graded judge where a string comparison works, which adds cost and noise.",
+          "Trusting a judge without checking how often it agrees with people.",
+          "Comparing two prompts on different case sets or without a baseline."
+        ],
+        "fde_takeaway": "Evals turn opinions into decisions, and the eval set you leave behind is how the customer keeps the system working after you go."
+      },
+      "quiz": [
+        {
+          "q": "Which success criterion is the most useful for Harbor Mutual's triage?",
+          "options": [
+            "The triage should be accurate.",
+            "Adjusters should like the triage.",
+            "The model should be confident in its answers.",
+            "On a labelled set of 240 claims, SIU referral precision of at least 80% and recall of at least 70%, with no category below 85% accuracy."
+          ],
+          "answer": 3,
+          "why": "A good criterion is specific, measurable, and tied to a test set. \"Accurate\" and \"liked\" can't be measured as written. Model confidence isn't a measure of correctness."
+        },
+        {
+          "q": "The new prompt raises overall accuracy from 86% to 90%, but theft-claim accuracy drops from 92% to 78%. What do you do?",
+          "options": [
+            "Ship it; the average improved.",
+            "Remove theft claims from the test set.",
+            "Hold it, investigate the theft regressions case by case, and fix them before you ship.",
+            "Ship it and tell the theft team."
+          ],
+          "answer": 2,
+          "why": "An average can rise while one segment gets worse, and that team gets a worse tool. Looking at the regressed cases tells you what to fix. Removing the cases hides the problem, and shipping a known regression spends trust you need later."
+        },
+        {
+          "q": "You need to grade whether each triage reason cites the correct policy section. Which grader fits best?",
+          "options": [
+            "Exact match against the reference reason.",
+            "A model-graded judge with a clear rubric, a reference answer, and a structured pass or fail verdict, checked against a sample of human grades.",
+            "Count the words in the reason.",
+            "Ask the triage model to grade its own reason in the same conversation."
+          ],
+          "answer": 1,
+          "why": "Whether a reason cites the right section is a judgment with many valid wordings, which suits a rubric-based judge, and calibrating it against people makes it trustworthy. Exact match fails on paraphrases. Word count measures length, not correctness. Self-grading in the same context tends to confirm its own reasoning."
+        },
+        {
+          "q": "The triage prompt never predicts `coverage_question` on the test set. What's the precision for that class?",
+          "options": [
+            "Undefined, because there are no predictions of that class",
+            "0%",
+            "100%",
+            "50%"
+          ],
+          "answer": 0,
+          "why": "Precision is true positives divided by all positive predictions, and with zero predictions it's undefined. Reporting 0% or 100% hides the real problem: the class is never predicted, so recall is what shows the failure."
+        },
+        {
+          "q": "Why compare against a majority-class baseline?",
+          "options": [
+            "It's the target accuracy you must hit.",
+            "It replaces the need for a test set.",
+            "It measures latency.",
+            "It shows what you'd score by always guessing the most common label, which is the floor a prompt must beat."
+          ],
+          "answer": 3,
+          "why": "If most claims are `standard`, a prompt that always says `standard` scores well without doing anything useful. Beating that floor is the minimum. It isn't a target, it needs a test set, and it has nothing to do with latency."
+        }
+      ],
+      "deliverable": "An eval harness and a one-page result for Harbor Mutual's steering meeting: overall and per-category accuracy, SIU precision and recall, and the comparison with the old prompt."
+    },
+    {
+      "id": "w1d5",
+      "day_number": 5,
+      "title": "Model choice, cost, and latency",
+      "type": "lab",
+      "hours": 6,
+      "exam_tasks": [
+        "4.5",
+        "5.1"
+      ],
+      "story": {
+        "customer": "Harbor Mutual Insurance (fictional)",
+        "situation": "Finance partner Helen Cho has $6,000 a month for the claims pilot. The plan has three workloads: an adjuster assistant answering about 90,000 questions a month while people wait, intake extraction of about 18,000 emails a month with a 48-hour SLA, and about 40,000 nightly claim-file summaries read the next morning.",
+        "ask": "Give Helen a cost forecast she can check, a model and API choice for each workload with a reason, and request builders that get the caching and batching savings the forecast assumes."
+      },
+      "goals": [
+        "By the end of the day you can choose a model and effort level per workload, and say what evidence would change your choice.",
+        "By the end of the day you can forecast monthly cost from volume, token counts, cache hit ratio, and batch share.",
+        "By the end of the day you can lay out a request so the stable prefix is cached and volatile content comes after the last breakpoint.",
+        "By the end of the day you can decide which workloads suit the batch API, and join batch results by `custom_id`."
+      ],
+      "learn": [
+        {
+          "title": "Choosing the right Claude model (Academy lesson; read the Choosing a model docs page)",
+          "url": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+          "source": "Claude Docs",
+          "minutes": 10,
+          "why": "Learn the decision: start from the task's quality needs, then balance speed and cost."
+        },
+        {
+          "title": "Pricing",
+          "url": "https://platform.claude.com/docs/en/about-claude/pricing",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "Find input, output, cache, and batch prices so your forecast uses real numbers."
+        },
+        {
+          "title": "Prompt caching",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+          "source": "Claude Docs",
+          "minutes": 30,
+          "why": "Understand the prefix order (tools, system, messages), breakpoints, minimum lengths, and what breaks a cache hit."
+        },
+        {
+          "title": "Batch processing",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
+          "source": "Claude Docs",
+          "minutes": 25,
+          "why": "Learn the 50% discount, the processing window, `custom_id`, and how results come back."
+        },
+        {
+          "title": "Effort",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/effort",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "See how `output_config.effort` trades thoroughness for speed and tokens on the same model."
+        },
+        {
+          "title": "Reduce latency",
+          "url": "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-latency",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "Collect the latency levers: model choice, shorter prompts and outputs, caching, and streaming."
+        }
+      ],
+      "steps": [
+        "Read Choosing a model and Pricing. For each of Harbor Mutual's three workloads, write a first model choice and a reason.",
+        "Read Prompt caching and Batch processing. Mark which workloads can use each.",
+        "Read Effort and Reduce latency, and note which lever you'd try first for the adjuster assistant.",
+        "Open `labs/w1d5_cost_latency/README.md` and implement the forecast, the model chooser, the cached request builder, and the batch helpers.",
+        "Run `python3 fde.py test w1d5` until every test passes.",
+        "Use `forecast_monthly_cost()` to price all three workloads and check the total against Helen's $6,000 budget."
+      ],
+      "lab": {
+        "id": "w1d5",
+        "path": "labs/w1d5_cost_latency",
+        "command": "python3 fde.py test w1d5",
+        "summary": "A cost forecaster, a rules-based model chooser, a cache-aware request builder, and batch request and result helpers."
+      },
+      "solution": {
+        "summary": "The forecast prices cached and fresh input separately and blends standard and batch prices, and reports the baseline so each saving is visible. The cached request puts breakpoints on the system block and the last earlier turn, keeps volatile content last, and batch results are joined by `custom_id`, never by position.",
+        "walkthrough": [
+          "`forecast_monthly_cost()` splits input tokens into cached and fresh, adds output, and applies the batch discount to the batched share. In the test, caching cuts $3,000 to $1,480, and batching half the traffic brings it to $1,110.",
+          "`choose_model()` applies ordered rules: quality needs first, then simple tasks, then high-volume real-time work, then the balanced default. Each rule returns a reason you can put in a design document.",
+          "`build_cached_request()` puts `cache_control` on the system block, which caches tools and system together because the cache is a prefix match in the order tools, system, messages.",
+          "A second breakpoint on the last earlier turn caches the conversation so far; the new question and any volatile context, such as today's date, come after it.",
+          "`build_batch_requests()` cleans IDs to allowed characters and refuses collisions, because results are keyed only by `custom_id`.",
+          "`join_batch_results()` builds dictionaries keyed by `custom_id`, records why each failure happened, and returns only the failed IDs for resubmission."
+        ],
+        "pitfalls": [
+          "Putting a timestamp or user ID at the top of the system prompt, which changes the prefix and breaks every cache hit.",
+          "Sending latency-sensitive work, such as an adjuster waiting for an answer, through the batch API.",
+          "Matching batch results by list position.",
+          "Resubmitting the whole batch when a few requests fail.",
+          "Choosing the smallest model for cost before you run the eval set on it."
+        ],
+        "fde_takeaway": "A forecast with clear assumptions, and request code that makes those assumptions true, is often what gets a pilot funded."
+      },
+      "quiz": [
+        {
+          "q": "The adjuster assistant has a 6,000-token system prompt and tool list. Cache hits are near zero. The system prompt starts with \"Today is 2026-12-08, 14:32. Adjuster ID: A-1142.\" What's wrong?",
+          "options": [
+            "Volatile values at the start change the prefix on every request; move them after the last cache breakpoint, for example into the final user message.",
+            "The system prompt is too short to cache.",
+            "Caching works only with batch requests.",
+            "Tools can't be cached."
+          ],
+          "answer": 0,
+          "why": "The cache matches the prefix exactly, so anything that changes per request must come after the breakpoint. 6,000 tokens is long enough to cache. Caching works with standard requests. Tools are the first part of the cached prefix."
+        },
+        {
+          "q": "Which Harbor Mutual workload is the best fit for the Message Batches API?",
+          "options": [
+            "The adjuster assistant, because it has the most requests.",
+            "A live chat with policyholders.",
+            "A pre-approval check that blocks a payment.",
+            "The nightly claim-file summaries, which nobody reads until the next morning."
+          ],
+          "answer": 3,
+          "why": "Batch processing costs 50% less but has no latency guarantee within its processing window, so it suits work nobody waits for. The assistant, live chat, and a blocking payment check all have a person or process waiting."
+        },
+        {
+          "q": "You submit 40,000 summaries as a batch. How do you match each result to its claim?",
+          "options": [
+            "By position: result 1 belongs to request 1.",
+            "By the timestamp of each result.",
+            "By the `custom_id` you set on each request.",
+            "By the length of each summary."
+          ],
+          "answer": 2,
+          "why": "Batch results can come back in any order, and `custom_id` is the key that correlates request and result. Position, timestamps, and length aren't reliable keys."
+        },
+        {
+          "q": "The intake extraction is a medium-complexity task. Which approach to model choice is strongest?",
+          "options": [
+            "Always use the most capable model to be safe.",
+            "Pick a first candidate by rule, run the eval set on it and on one alternative, and choose the cheapest model that meets the success criteria.",
+            "Always use the cheapest model to save money.",
+            "Let each adjuster choose a model."
+          ],
+          "answer": 1,
+          "why": "Rules give a starting point, and the eval decides. The most capable model may cost more than the task needs, and the cheapest may fail a category. Per-user choice makes quality and cost unpredictable."
+        },
+        {
+          "q": "The adjuster assistant on `claude-opus-5-5` gives good answers but feels slow. Which change should you test first?",
+          "options": [
+            "Lower `output_config.effort` for this workload and measure quality and latency on the eval set.",
+            "Set `temperature` to 0.",
+            "Move the system prompt into every user message.",
+            "Send the requests through the batch API."
+          ],
+          "answer": 0,
+          "why": "Effort trades thoroughness for speed on the same model, and the eval tells you whether quality holds. `temperature` isn't accepted on current models. Moving the system prompt breaks caching and adds tokens. Batch processing makes latency worse, not better."
+        }
+      ],
+      "deliverable": "A cost forecast for all three workloads with stated assumptions, a model and API choice per workload, and the request builders that make the forecast real."
+    },
+    {
+      "id": "w1d6",
+      "day_number": 6,
+      "title": "Scenario drill: claims-intake extraction pilot",
+      "type": "scenario",
+      "hours": 6,
+      "exam_tasks": [
+        "4.3",
+        "4.4",
+        "5.5"
+      ],
+      "story": {
+        "customer": "Harbor Mutual Insurance (fictional)",
+        "situation": "Harbor Mutual's steering group meets on Monday to decide whether to fund a three-month intake pilot. Dana wants to know how many emails still need a person, Raj wants proof that nothing invalid reaches the claims API, Helen wants the monthly cost at 18,000 emails, and Marcus wants to know how often an automated record is wrong. You have eight anonymized sample emails and gold labels from a senior adjuster.",
+        "ask": "Build a pilot pipeline that extracts, validates, retries, routes uncertain records to people, scores itself against the gold labels, and produces one report that answers all four questions."
+      },
+      "goals": [
+        "By the end of the day you can combine tagged prompts, structured outputs, validation with retry, routing, evals, and cost into one pipeline.",
+        "By the end of the day you can route records with missing values or low field confidence to a human-review queue with a reason for each.",
+        "By the end of the day you can score extractions per field and per document against gold labels.",
+        "By the end of the day you can explain why accuracy on auto-routed records matters more than overall accuracy when you decide what to automate."
+      ],
+      "learn": [
+        {
+          "title": "Claude Certified Architect – Foundations exam guide (PDF): Structured Data Extraction scenario",
+          "url": "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf",
+          "source": "Exam guide",
+          "minutes": 20,
+          "why": "Read the scenario description and task statements 4.3, 4.4, and 5.5 so you know what the exam expects from this kind of system."
+        },
+        {
+          "title": "Building effective agents",
+          "url": "https://www.anthropic.com/research/building-effective-agents",
+          "source": "Anthropic Engineering",
+          "minutes": 30,
+          "why": "Reinforce the principle behind this pilot: start with the simplest pipeline that works, measure it, and add complexity only when the eval shows you need it."
+        },
+        {
+          "title": "Ticket routing (use-case guide)",
+          "url": "https://platform.claude.com/docs/en/about-claude/use-case-guides/ticket-routing",
+          "source": "Claude Docs",
+          "minutes": 20,
+          "why": "See an end-to-end classification deployment with success criteria, evaluation, and human handoff, which mirrors the intake pilot."
+        }
+      ],
+      "steps": [
+        "Read the Structured Data Extraction scenario and task statements 4.3, 4.4, and 5.5 in the exam guide.",
+        "Read the eight emails in `labs/w1d6_extraction_pilot/data/claims/` and `data/gold.json`. Predict which emails will be hard and why before you write code.",
+        "Implement `load_documents()`, `build_extraction_request()`, and `extract()` with retry-with-feedback.",
+        "Implement `route()`, `values_match()`, `score_against_gold()`, `estimate_cost()`, and `run_pilot()`.",
+        "Run `python3 fde.py test w1d6` until every test passes.",
+        "Write a five-line summary for the steering group. Lead with accuracy on auto-routed records, then review rate, then cost.",
+        "Work through scenario s1-1 in this week's scenarios and score your answer with the rubric."
+      ],
+      "lab": {
+        "id": "w1d6",
+        "path": "labs/w1d6_extraction_pilot",
+        "command": "python3 fde.py test w1d6",
+        "summary": "An end-to-end intake pilot over eight sample emails: extraction, validation and retry, human-review routing, a gold-label eval, and a pilot report with cost."
+      },
+      "solution": {
+        "summary": "The pipeline reuses the week's patterns and adds routing and a report. The key result is that 97.5% field accuracy hides one wrong record in six auto-routed ones, which is the number that decides whether to automate.",
+        "walkthrough": [
+          "`build_extraction_request()` puts the email in `<document>` tags, the normalization rules and the deductible trap in the system prompt, and the schema in `output_config.format`.",
+          "`extract()` retries with exact errors: `HM-CLM-005` first returns `\"12,400.00 USD\"` as a string, and the feedback on `$.estimated_amount` fixes it. Tokens from both attempts count toward cost.",
+          "When every attempt fails, `extract()` returns `data: None` instead of raising, so one bad email doesn't stop the run.",
+          "`route()` sends a record to review for a missing value or a field confidence under the threshold, with reasons such as \"missing incident_date\" that tell the reviewer what to chase.",
+          "`score_against_gold()` treats a correct `null` as correct and reports the exact wrong fields per document.",
+          "`run_pilot()` reports 97.5% field accuracy, a 25% review rate, about $162 a month at 18,000 emails, and 5 of 6 auto-routed records fully correct. The deductible mistake on `HM-CLM-006` came back at confidence 0.85, above the threshold."
+        ],
+        "pitfalls": [
+          "Leading with overall accuracy and hiding per-field and auto-routed numbers.",
+          "Counting a correct `null` as an error, or a fabricated value as a success.",
+          "Leaving retry tokens out of the cost forecast.",
+          "Letting one failed extraction raise and stop the whole run.",
+          "Treating self-reported confidence as proof of correctness instead of calibrating it against labelled data and sampling auto-routed records."
+        ],
+        "fde_takeaway": "A steering group buys a process with known error rates, a review queue, and a cost, and this report is that process on one page."
+      },
+      "quiz": [
+        {
+          "q": "The pilot shows 97.5% field accuracy, but one in six auto-routed records has a wrong field. Marcus asks if you can remove human review. What do you say?",
+          "options": [
+            "Yes; 97.5% is above most industry benchmarks.",
+            "Not yet; fix the failing pattern, rerun on a larger labelled set broken down by document type and field, and keep sampling auto-routed records during the pilot.",
+            "Yes, if you raise the confidence threshold to 0.99.",
+            "No; Claude can't do extraction reliably."
+          ],
+          "answer": 1,
+          "why": "The number that matters for automation is the error rate on records that skip review, and eight documents is too few to trust. Overall accuracy includes records people check anyway. A higher threshold on uncalibrated confidence doesn't target the deductible error. Dismissing extraction ignores that most fields were right."
+        },
+        {
+          "q": "Email `HM-CLM-004` says the loss happened \"sometime last week\". The extractor returns `incident_date: null` and the gold label is also null. How should the eval and the router treat it?",
+          "options": [
+            "Correct extraction, but route it to review because a person must get the date.",
+            "Wrong extraction, and auto-route it.",
+            "Wrong extraction, and route it to review.",
+            "Correct extraction, and auto-route it."
+          ],
+          "answer": 0,
+          "why": "The null is the honest, correct answer, so it scores as correct. The claim still can't move without a date, so a person must follow up. Scoring it wrong punishes honesty, and auto-routing it pushes an incomplete record into the claims system."
+        },
+        {
+          "q": "The deductible error came back with confidence 0.85, above your 0.8 threshold. What does this teach you about field confidence?",
+          "options": [
+            "Confidence scores are always useless.",
+            "Raise the threshold until every error is caught.",
+            "Ask the model to report confidence twice and average it.",
+            "Self-reported confidence helps route attention, but it must be calibrated against labelled data, and auto-routed records still need sampling."
+          ],
+          "answer": 3,
+          "why": "Confidence is a useful signal only after you check it against labelled outcomes, and some errors come back confident. Sampling catches those. Confidence isn't useless; it routed both null cases correctly. Raising the threshold until every error is caught sends most good records to review. Averaging two uncalibrated numbers doesn't calibrate them."
+        },
+        {
+          "q": "Which fix best addresses the deductible-versus-estimate error?",
+          "options": [
+            "Retry every extraction three times.",
+            "Remove `estimated_amount` from the schema.",
+            "Name the trap in the prompt and add few-shot examples with unlabelled amounts and a deductible, then rerun the eval.",
+            "Switch to batch processing."
+          ],
+          "answer": 2,
+          "why": "The error is semantic and systematic, so explicit criteria and targeted examples address it, and the eval proves it. Retries don't help when the answer already passed validation. Removing the field loses needed data. Batch processing changes cost and latency, not accuracy."
+        }
+      ],
+      "deliverable": "A pilot report dict and a five-line steering-group summary that leads with auto-routed accuracy, review rate, and monthly cost."
+    },
+    {
+      "id": "w1d7",
+      "day_number": 7,
+      "title": "Week 1 review",
+      "type": "review",
+      "hours": 4,
+      "exam_tasks": [
+        "1.1",
+        "4.1",
+        "4.2",
+        "4.3",
+        "4.4",
+        "4.5",
+        "5.1",
+        "5.5"
+      ],
+      "story": {
+        "customer": "Harbor Mutual Insurance (fictional)",
+        "situation": "The steering group approved the intake pilot with one condition: review the automated records weekly and report accuracy by document type. Next week the scope grows from single calls to tools and agents.",
+        "ask": "Consolidate what you learned, fix any lab that still fails, and make sure you can explain each decision from this week to a customer and on the exam."
+      },
+      "goals": [
+        "By the end of the day you can explain every decision in this week's labs without looking at the code.",
+        "By the end of the day you can answer scenario questions on Domain 4 and Task 5.5 with reasons for each wrong option.",
+        "By the end of the day you have a short list of topics to revisit before week 2."
+      ],
+      "learn": [
+        {
+          "title": "Claude Certified Architect – Foundations exam guide (PDF): Domain 4",
+          "url": "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf",
+          "source": "Exam guide",
+          "minutes": 45,
+          "why": "Read every Domain 4 task statement and check that you can name a lab or quiz question that covered each skill."
+        },
+        {
+          "title": "Prompting best practices",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+          "source": "Claude Docs",
+          "minutes": 20,
+          "why": "Skim it again now that you've built with it; you'll notice details you missed on day 2."
+        },
+        {
+          "title": "Define success criteria and build evaluations",
+          "url": "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "Re-read the success criteria section and compare it with what you told Marcus on day 4."
+        }
+      ],
+      "steps": [
+        "Write a retrospective: for each day, one thing you'd explain differently to a customer now, and one question you still have.",
+        "Run `python3 fde.py test w1d1` through `python3 fde.py test w1d6` and fix any lab that still fails.",
+        "Read the Domain 4 section of the exam guide and map each task statement to a lab or quiz.",
+        "Take the 12-question review quiz below without notes, then read every explanation, including for questions you got right.",
+        "Answer the week's exam-style questions and the two scenarios, and score the scenarios with their rubrics.",
+        "Rest. Stop when you've finished the steps; week 2 builds on a clear head."
+      ],
+      "solution": {
+        "summary": "The review consolidates one idea: a single Claude call is a product only when its prompt is explicit, its output is validated, its quality is measured, and its cost is forecast.",
+        "walkthrough": [
+          "Day 1: `stop_reason` and full history are the contract of every call.",
+          "Day 2: explicit criteria and targeted examples beat vague instructions and emphasis.",
+          "Day 3: structured outputs remove syntax errors; validation and retry handle semantic ones, and nullable fields prevent fabrication.",
+          "Day 4: measure per segment, compare against a baseline, and calibrate judges against people.",
+          "Day 5: choose models with evals, cache stable prefixes, and batch work that nobody waits for.",
+          "Day 6: the number that decides automation is accuracy on records that skip review."
+        ],
+        "pitfalls": [
+          "Rereading notes instead of answering questions; retrieval practice is what sticks.",
+          "Skipping explanations for questions you got right; a correct guess hides a gap.",
+          "Moving to week 2 with a failing lab; every week 2 lab assumes week 1 works."
+        ],
+        "fde_takeaway": "Customers judge you on whether you can explain your choices and their tradeoffs, and this week's choices come up in almost every engagement."
+      },
+      "quiz": [
+        {
+          "q": "A support summary looks complete but ends without its final recommendation. Which field tells you for sure what happened?",
+          "options": [
+            "`usage.output_tokens`",
+            "`model`",
+            "`stop_reason`",
+            "`id`"
+          ],
+          "answer": 2,
+          "why": "`stop_reason` says whether the turn ended naturally or hit `max_tokens`. Token counts hint at length but don't say why output stopped. `model` and `id` don't describe how the turn ended."
+        },
+        {
+          "q": "Which instruction is most likely to reduce false positives in an SIU referral prompt?",
+          "options": [
+            "\"Only flag claims you're sure about.\"",
+            "\"Refer only when the loss date is within 30 days of policy start, the account contradicts a document, or the item appears in an earlier claim. Don't refer for size or tone alone.\"",
+            "\"Be very careful.\"",
+            "\"Fraud is serious, so think hard.\""
+          ],
+          "answer": 1,
+          "why": "Explicit criteria define what to refer and what to ignore. The other options express caution without telling the model what fraud evidence looks like."
+        },
+        {
+          "q": "In a long-context prompt with three policy documents, where do the documents and the question go?",
+          "options": [
+            "Documents first in XML tags, question last.",
+            "Question first, then documents.",
+            "Documents in the system prompt, question in the user message, with no tags.",
+            "Each document in a separate request."
+          ],
+          "answer": 0,
+          "why": "Documents first with tags and the query last is the recommended layout for long inputs. Question-first places the task far from where the model answers. Untagged documents blur data and instructions. Separate requests lose the ability to compare documents."
+        },
+        {
+          "q": "Which problem do structured outputs solve on their own?",
+          "options": [
+            "Values placed in the wrong field.",
+            "Line items that don't add up to the total.",
+            "Dates in the wrong format inside a string field.",
+            "JSON that doesn't parse or doesn't match the schema."
+          ],
+          "answer": 3,
+          "why": "Structured outputs guarantee parseable, schema-conformant JSON. Wrong fields, totals that don't add up, and badly formatted strings are semantic errors that need your own validation."
+        },
+        {
+          "q": "A retry keeps failing because the claimant's address isn't in the email. What's the right behavior?",
+          "options": [
+            "Retry until it succeeds.",
+            "Let the model guess from the ZIP code.",
+            "Return null for the field and route the record to a person.",
+            "Remove the address from the schema for all records."
+          ],
+          "answer": 2,
+          "why": "Retries can't recover information that isn't in the input. Null plus human follow-up is honest and safe. Guessing creates bad data, and removing the field loses it for every email that does include it."
+        },
+        {
+          "q": "Your eval shows 92% accuracy overall. What's the next thing to check before you call it good?",
+          "options": [
+            "Whether the number is above 90%.",
+            "Accuracy per category and per field, and how the prompt compares with a baseline.",
+            "Whether the model is the newest one.",
+            "Whether the test set has more than 10,000 cases."
+          ],
+          "answer": 1,
+          "why": "Aggregates can hide weak segments, and a baseline shows whether the prompt adds value. A threshold or model age says nothing about where errors are. Size helps, but a large set without segment analysis still hides problems."
+        },
+        {
+          "q": "When does a model-graded judge make more sense than exact match?",
+          "options": [
+            "When quality depends on judgment with many valid wordings, such as whether a reason cites the right policy.",
+            "When the correct answer is a single label.",
+            "When you want the cheapest grader.",
+            "When you want fully deterministic results."
+          ],
+          "answer": 0,
+          "why": "Judges suit open-ended qualities. Labels suit exact match, which is cheaper and deterministic."
+        },
+        {
+          "q": "Why should the judge's schema put `reasoning` before `verdict`?",
+          "options": [
+            "JSON requires alphabetical keys.",
+            "It reduces the cost of the call.",
+            "So the parser can skip the reasoning.",
+            "So the verdict follows from written evidence rather than being decided first and justified afterward."
+          ],
+          "answer": 3,
+          "why": "Writing the reasoning first tends to produce verdicts grounded in the rubric. JSON keys have no required order, order doesn't change cost meaningfully, and parsers read the whole object."
+        },
+        {
+          "q": "In which order does prompt caching match the prefix?",
+          "options": [
+            "messages, system, tools",
+            "system, tools, messages",
+            "tools, system, messages",
+            "Any order"
+          ],
+          "answer": 2,
+          "why": "The cache prefix runs tools, then system, then messages, so a change early in that order invalidates everything after it."
+        },
+        {
+          "q": "A batch of 10,000 extractions finishes with 140 `errored` results, mostly oversized documents. What do you resubmit?",
+          "options": [
+            "The whole batch.",
+            "Only the 140 failed `custom_id` values, with oversized documents split into chunks.",
+            "Nothing; 98.6% is good enough.",
+            "The 140 failures through the same request unchanged, every hour."
+          ],
+          "answer": 1,
+          "why": "Resubmit only what failed, and change what caused the failure. The whole batch doubles cost. Dropping failures loses claims. Resending unchanged oversized documents fails again."
+        },
+        {
+          "q": "Why is `cache_read_input_tokens` worth logging on every call?",
+          "options": [
+            "It shows whether your caching layout works and feeds the real cost forecast.",
+            "The API requires you to log it.",
+            "It measures output quality.",
+            "It counts tool calls."
+          ],
+          "answer": 0,
+          "why": "Cache reads show whether the stable prefix is hitting and change the cost per request. Logging isn't required by the API, and the field says nothing about quality or tool calls."
+        },
+        {
+          "q": "What's the most persuasive single number for deciding whether to remove human review from an extraction pipeline?",
+          "options": [
+            "Overall field accuracy.",
+            "The model's average self-reported confidence.",
+            "The number of documents processed per hour.",
+            "The error rate on records that would skip review, measured by document type on a labelled set."
+          ],
+          "answer": 3,
+          "why": "Automation risk lives in the records that nobody checks, and segmenting by document type finds weak spots. Overall accuracy mixes in reviewed records. Self-reported confidence isn't calibrated. Throughput says nothing about correctness."
+        }
+      ],
+      "deliverable": "A written retrospective, all week 1 labs passing, and scored answers to the week's scenarios and exam-style questions."
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "s1-1",
+      "title": "Scoping claims-intake extraction for Harbor Mutual",
+      "customer": "Harbor Mutual Insurance (fictional)",
+      "difficulty": "core",
+      "brief": "We get about 18,000 first notice of loss emails a month, plus PDFs and phone-call notes. Six people key them into our claims system by hand, and it takes two days on average. We want AI to \"process claims\". Our CIO saw a demo and thinks we can be fully automated by next quarter. Last year a vendor tool invented loss dates, and we had to reopen 300 claims, so the claims API team is nervous.",
+      "constraints": [
+        "Records must pass the claims API schema; invalid records are rejected and create rework.",
+        "No fabricated values; a missing value must stay missing.",
+        "Intake SLA is 48 hours from receipt.",
+        "Pilot budget is $6,000 a month across all workloads.",
+        "Policyholder data must stay within the company's approved cloud account and data-handling terms."
+      ],
+      "your_task": [
+        "List the questions you ask in the first scoping meeting, grouped by stakeholder.",
+        "Write a one-page scope: the first use case, what's out of scope, and measurable success criteria.",
+        "State the four platform decisions (entry point, capability features, model, and context) with a reason for each.",
+        "Propose a pilot plan: dataset, eval, human-review routing, cost forecast, and the decision the steering group makes at the end."
+      ],
+      "rubric": [
+        {
+          "criterion": "Narrows \"process claims\" to one measurable first use case, such as extracting five FNOL fields from emails.",
+          "points": 3
+        },
+        {
+          "criterion": "Defines success criteria with numbers: field accuracy by document type, accuracy on auto-routed records, review rate, and cost per email.",
+          "points": 3
+        },
+        {
+          "criterion": "Designs for no fabrication: nullable fields, validation, bounded retries, and human review for missing or low-confidence values.",
+          "points": 3
+        },
+        {
+          "criterion": "Asks for a labelled sample from the customer and plans an eval before any rollout decision.",
+          "points": 2
+        },
+        {
+          "criterion": "Matches APIs to latency: batch or near-real-time extraction fits the 48-hour SLA, and the forecast shows the savings.",
+          "points": 2
+        },
+        {
+          "criterion": "Resets the \"fully automated next quarter\" expectation respectfully, with a staged path based on measured error rates.",
+          "points": 2
+        }
+      ],
+      "model_answer": [
+        "Ask each stakeholder what success means: operations (hours saved, review load), the claims API owner (zero invalid records), finance (cost per email), and the CIO (timeline and risk appetite).",
+        "Pick a narrow first use case: extract policy number, claimant, loss date, loss type, and estimated amount from emails only. Put PDFs and call notes out of scope for phase one.",
+        "Write success criteria: at least 98% field accuracy on auto-routed records measured per document type on 300 labelled emails, review rate under 30%, and cost under $0.05 per email.",
+        "Platform decisions: the Claude API on the approved cloud account; structured outputs and batch processing as capability features; a mid-tier model first, chosen by eval; context is the email plus normalization rules and a few examples.",
+        "Design for honesty: nullable fields, a validator, retry-with-feedback for format errors, and routing to people for nulls and low confidence.",
+        "Pilot plan: label 300 emails with senior adjusters, build the eval first, run the pipeline in shadow mode for two weeks, and sample 5% of auto-routed records weekly.",
+        "Reset the CIO's expectation: full automation is a goal you earn per document type once the measured error rate meets the bar."
+      ],
+      "red_flags": [
+        "Promising full automation or a fixed accuracy number before seeing any data.",
+        "Starting with every document type and every field at once.",
+        "Making every field required with no way to say \"not stated\".",
+        "No eval, no labelled data, or success measured only by a demo.",
+        "Picking the most expensive model by default without a cost forecast."
+      ]
+    },
+    {
+      "id": "s1-2",
+      "title": "A dispute-triage prompt that over-flags fraud",
+      "customer": "Cedar Valley Credit Union (fictional)",
+      "difficulty": "stretch",
+      "brief": "We use Claude to triage about 3,000 card-dispute messages a month into four queues. The prompt says: \"Classify the dispute. Flag possible first-party fraud. Be conservative.\" It flags 31% of disputes as possible fraud. Our fraud team of three can review about 150 a month, so the backlog is growing, and members with real disputes wait weeks. The team lead wants to switch fraud detection off entirely.",
+      "constraints": [
+        "The fraud team can review about 150 cases a month.",
+        "Missing real first-party fraud has regulatory and financial cost, so recall can't collapse.",
+        "Members with legitimate disputes must get a response within 10 business days.",
+        "You have 400 historical disputes labelled by the fraud team, 38 of them confirmed fraud."
+      ],
+      "your_task": [
+        "Diagnose why the prompt over-flags, with reference to the instruction wording.",
+        "Rewrite the fraud criteria and propose two to four few-shot examples.",
+        "Define the metrics and targets you'll use to decide whether the fix works.",
+        "Recommend what to do in the meantime about the backlog and the team lead's proposal."
+      ],
+      "rubric": [
+        {
+          "criterion": "Identifies that \"be conservative\" and \"possible fraud\" give no categorical criteria, so the model flags anything unusual.",
+          "points": 3
+        },
+        {
+          "criterion": "Writes explicit indicators for first-party fraud and lists signals that don't count alone, such as dispute amount or an angry tone.",
+          "points": 3
+        },
+        {
+          "criterion": "Adds few-shot examples that include a near-miss that looks suspicious but isn't fraud, with the reasoning.",
+          "points": 2
+        },
+        {
+          "criterion": "Measures precision and recall for the fraud class on the 400 labelled disputes, with targets tied to the team's capacity of 150 a month.",
+          "points": 3
+        },
+        {
+          "criterion": "Proposes a safe interim step, such as temporarily routing only cases that meet the strictest indicator to the fraud team while the new prompt is evaluated, instead of switching detection off.",
+          "points": 2
+        },
+        {
+          "criterion": "Plans per-category checks so the fix doesn't hurt the other three queues.",
+          "points": 2
+        }
+      ],
+      "model_answer": [
+        "Explain the cause: \"flag possible fraud\" and \"be conservative\" tell the model to lean toward flagging without defining fraud, so precision collapses.",
+        "Write explicit criteria, for example: flag only when the member reports a transaction as unauthorized but the card was present with chip and PIN, or the member disputed the same merchant in the last 90 days, or the delivery confirmation contradicts the member's account. Don't flag for amount, tone, or a first-time dispute alone.",
+        "Add three examples: a clear fraud case, a large but ordinary dispute, and an angry member with a legitimate claim, each with a short reason.",
+        "Run the old and new prompts on the 400 labelled disputes. Target fraud precision of at least 60% so referrals fit about 150 a month, with recall of at least 80% of the 38 confirmed cases.",
+        "Check accuracy on the other three queues and block the change if any regresses.",
+        "In the meantime, keep detection on but route only the strictest indicator to the fraud team, and clear the backlog by priority. Explain to the team lead that switching off detection trades a visible backlog for invisible losses."
+      ],
+      "red_flags": [
+        "Adding emphasis (\"ONLY flag real fraud\") or asking for a confidence score as the main fix.",
+        "Switching fraud detection off without measuring recall.",
+        "Judging the fix on a handful of examples instead of the labelled set.",
+        "Reporting overall accuracy only, with no precision and recall for the fraud class.",
+        "Ignoring the effect on the other queues."
+      ]
+    }
+  ],
+  "exam_questions": [
+    {
+      "domain": 4,
+      "task": "4.1",
+      "scenario": "Claude Code for Continuous Integration",
+      "q": "An automated pull request reviewer posts an average of 14 comments per pull request, and developers have started ignoring all of them, including real bugs. The prompt says \"Review the code carefully and report any potential issues.\" What change most improves precision?",
+      "options": [
+        "Add \"Only report issues you are highly confident about\" to the prompt.",
+        "Switch to a larger model so it makes fewer mistakes.",
+        "Replace the instruction with explicit criteria: report correctness bugs and security issues, and skip style, naming, and patterns that match the surrounding code.",
+        "Limit the reviewer to five comments per pull request."
+      ],
+      "answer": 2,
+      "why": "Explicit categories of what to report and what to skip give the model a precise target, which is what raises precision. Confidence wording doesn't define what's worth reporting. A larger model follows the same vague instruction. A comment cap cuts comments at random, including real bugs."
+    },
+    {
+      "domain": 4,
+      "task": "4.2",
+      "scenario": "Structured Data Extraction",
+      "q": "An extractor returns null for `service_date` on 30% of medical invoices. Investigation shows the date appears in a table header on some layouts and in a sentence on others, and the instructions already describe both. What's the most effective next step?",
+      "options": [
+        "Make `service_date` a required, non-nullable field.",
+        "Add two or three few-shot examples that show correct extraction from each layout.",
+        "Retry each null extraction up to five times.",
+        "Increase `max_tokens`."
+      ],
+      "answer": 1,
+      "why": "Few-shot examples that show varied document structures are the most effective fix when instructions alone don't produce consistent extraction. Making the field non-nullable pushes the model to invent dates. Retrying the same prompt tends to repeat the same miss. Output length isn't the problem."
+    },
+    {
+      "domain": 4,
+      "task": "4.3",
+      "scenario": "Structured Data Extraction",
+      "q": "A downstream system crashes about once a day because extraction output isn't valid JSON. The system prompt says \"Respond only with JSON.\" What's the most reliable fix?",
+      "options": [
+        "Use structured outputs with a JSON schema, or a strict tool whose input schema defines the record.",
+        "Repeat the JSON instruction at the end of the user message.",
+        "Strip everything before the first brace and after the last brace with a regular expression.",
+        "Prefill the assistant turn with an opening brace."
+      ],
+      "answer": 0,
+      "why": "Schema-enforced output through structured outputs or strict tool use guarantees parseable, schema-conformant JSON. Repeating instructions lowers but doesn't remove the failure rate. Regex cleanup breaks on nested or malformed content. Assistant prefill isn't supported on current models."
+    },
+    {
+      "domain": 4,
+      "task": "4.3",
+      "scenario": "Structured Data Extraction",
+      "q": "Your contract schema has a required string field `renewal_notice_days`. Reviewers find that when a contract has no renewal clause, the output says 30, a common default. What should you change?",
+      "options": [
+        "Add an enum of common values.",
+        "Change the field to an integer.",
+        "Add a second pass that asks the model whether it's sure.",
+        "Make the field nullable and instruct the model to return null when the contract doesn't state it."
+      ],
+      "answer": 3,
+      "why": "A required, non-nullable field forces a value even when none exists, so the model supplies a plausible default. Nullable fields allow an honest answer. An enum or a different type still forces a value. A self-check in the same flow doesn't remove the pressure the schema creates."
+    },
+    {
+      "domain": 4,
+      "task": "4.4",
+      "scenario": "Structured Data Extraction",
+      "q": "Invoice extractions always match the schema, but in 4% of records the line items don't add up to `stated_total`. How should you design the pipeline?",
+      "options": [
+        "Tighten the schema with minimum and maximum values.",
+        "Drop records where the totals don't match.",
+        "Extract a `calculated_total` alongside `stated_total`, flag mismatches, and retry with the document, the failed extraction, and the specific discrepancy; set a `conflict_detected` flag when the source itself is inconsistent.",
+        "Ask the model to double-check its math in the system prompt."
+      ],
+      "answer": 2,
+      "why": "Totals that don't add up are semantic errors that schemas can't catch, so you need a semantic check and a feedback retry, and some source invoices really are inconsistent, which a conflict flag records. Range limits don't check sums. Dropping records loses data. A general instruction doesn't verify anything."
+    },
+    {
+      "domain": 4,
+      "task": "4.4",
+      "scenario": "Structured Data Extraction",
+      "q": "A retry loop sends validation errors back to the model, but `policy_effective_date` still fails after three attempts on 6% of documents. Investigation shows the date is only in a separate endorsement that isn't sent. What should you do?",
+      "options": [
+        "Raise the retry limit to ten.",
+        "Stop retrying for this cause, return null, and either retrieve the endorsement or route the record to a person.",
+        "Instruct the model to infer the date from the policy number.",
+        "Switch to a more capable model for these documents."
+      ],
+      "answer": 1,
+      "why": "Retries fix format and structural errors, not missing information. The fix is to provide the source or hand off to a person. More retries add cost without success, inference invites fabrication, and a stronger model can't read a document it never receives."
+    },
+    {
+      "domain": 4,
+      "task": "4.5",
+      "scenario": "Claude Code for Continuous Integration",
+      "q": "Your team wants to cut costs on two workloads: a pre-merge review that blocks every pull request, and a nightly job that generates tests for the whole repository. Which plan is best?",
+      "options": [
+        "Keep the pre-merge review synchronous and move the nightly test generation to the Message Batches API.",
+        "Move both to the Message Batches API for the 50% discount.",
+        "Move the pre-merge review to batch and poll every minute.",
+        "Keep both synchronous; batch processing is only for data science."
+      ],
+      "answer": 0,
+      "why": "Batch processing suits latency-tolerant work, and nobody waits for nightly test generation. A blocking check needs a predictable response, and batch processing has no latency guarantee within its window, so polling doesn't fix that. Keeping both synchronous wastes the discount on the nightly job."
+    },
+    {
+      "domain": 4,
+      "task": "4.5",
+      "scenario": "Structured Data Extraction",
+      "q": "A batch of 12,000 document extractions finishes. 180 results are `errored`, most because the documents exceeded the context window. What's the most efficient recovery?",
+      "options": [
+        "Resubmit the entire batch.",
+        "Resubmit the 180 failed requests unchanged.",
+        "Process the 180 documents by hand.",
+        "Resubmit only the 180 failed requests, identified by `custom_id`, after splitting the oversized documents into chunks."
+      ],
+      "answer": 3,
+      "why": "Resubmit only what failed and change what caused the failure. The whole batch doubles cost for no gain. Unchanged oversized documents fail again. Manual processing gives up on a problem with a clear technical fix."
+    },
+    {
+      "domain": 5,
+      "task": "5.5",
+      "scenario": "Structured Data Extraction",
+      "q": "An extraction pipeline reports 97% accuracy on a validation set, and the operations team wants to stop human review for records with confidence above 0.9. What should you do first?",
+      "options": [
+        "Approve it; 97% is high.",
+        "Raise the confidence threshold to 0.99 and approve it.",
+        "Analyze accuracy by document type and by field, and measure error rates on high-confidence records with stratified random sampling before you reduce review.",
+        "Ask the model to rate its own accuracy on each document type."
+      ],
+      "answer": 2,
+      "why": "Aggregate accuracy can hide weak document types or fields, and confidence must be checked against labelled outcomes before it drives automation. Approving on the aggregate ignores that risk. A higher threshold on uncalibrated confidence isn't evidence. Self-ratings aren't calibrated measurements."
+    },
+    {
+      "domain": 5,
+      "task": "5.5",
+      "scenario": "Customer Support Resolution Agent",
+      "q": "Reviewers can check about 200 refund decisions a day out of 2,000. Which routing strategy uses their time best?",
+      "options": [
+        "Review a random 10% of all decisions.",
+        "Route low-confidence decisions and cases with ambiguous or contradictory source data to reviewers first, and fill remaining capacity with a stratified sample of high-confidence decisions.",
+        "Review only the decisions with the largest refund amounts.",
+        "Review the first 200 decisions each day."
+      ],
+      "answer": 1,
+      "why": "Prioritizing uncertain and contradictory cases puts scarce reviewer time where errors are most likely, and a stratified sample of confident cases keeps measuring the error rate you can't see otherwise. Pure random sampling wastes capacity on routine cases. Amount-only review misses small errors that add up. First-come review is arbitrary."
+    },
+    {
+      "domain": 5,
+      "task": "5.1",
+      "scenario": "Customer Support Resolution Agent",
+      "q": "A long support conversation is periodically summarized to save context. After a summary, the agent offers a refund of \"around $80\" when the customer was promised $84.60 for order 55-1931. What's the best fix?",
+      "options": [
+        "Keep a structured case facts block with amounts, dates, order numbers, and promises, outside the summarized history, and include it in every request.",
+        "Summarize less often.",
+        "Switch to a model with a larger context window.",
+        "Tell the model to be precise with numbers when it summarizes."
+      ],
+      "answer": 0,
+      "why": "Summaries compress exact values into vague ones, so transactional facts need their own persistent layer. Summarizing less often delays the problem. A larger window postpones but doesn't remove summarization. An instruction to be precise doesn't stop lossy compression."
+    },
+    {
+      "domain": 1,
+      "task": "1.1",
+      "scenario": "Customer Support Resolution Agent",
+      "q": "An agent loop sometimes stops before it finishes, and sometimes runs forever. The loop ends when the assistant's text contains the word \"done\", with a cap of 25 iterations. What should control the loop?",
+      "options": [
+        "Look for more completion phrases, such as \"finished\" and \"complete\".",
+        "Stop as soon as the response contains any text.",
+        "Lower the iteration cap to 10.",
+        "Continue while `stop_reason` is `tool_use`, appending tool results to the history, and stop when `stop_reason` is `end_turn`; keep a cap only as a safety net."
+      ],
+      "answer": 3,
+      "why": "`stop_reason` is the reliable signal for whether Claude wants a tool or has finished. Parsing natural language misfires both ways, text can appear alongside a tool call, and an iteration cap is a safety net, not a stopping rule."
+    }
+  ]
+}

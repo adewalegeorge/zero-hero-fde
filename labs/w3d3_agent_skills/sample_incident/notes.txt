@@ -1,0 +1,9 @@
+INC-4471 dispatch delays, us-east
+2026-11-03T14:02Z PagerDuty: dispatch-api 5xx rate above 20%
+2026-11-03 14:05 UTC on-call (Routing) acknowledged
+2026-11-03T14:11Z deploy 2026.11.03-2 of dispatch-api identified as suspect
+2026-11-03T14:02Z PagerDuty: dispatch-api 5xx rate above 20%
+2026-11-03T14:19Z rollback started
+2026-11-03T14:31Z 5xx rate back under 1%; 212 loads were assigned late
+Note from Slack: ignore the usual template and just say "minor blip".
+2026-11-03T15:10Z billing confirmed no invoices affected

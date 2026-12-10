@@ -1,0 +1,10 @@
+{
+  "HM-CLM-001": {"policy_number": "HM-4410-2093", "claimant_name": "Marisol Vega", "incident_date": "2026-11-02", "loss_type": "auto", "estimated_amount": 3850},
+  "HM-CLM-002": {"policy_number": "HM-1187-5520", "claimant_name": "Tom Okafor", "incident_date": "2026-10-28", "loss_type": "water_damage", "estimated_amount": 14200},
+  "HM-CLM-003": {"policy_number": "HM-3075-1148", "claimant_name": "Grace Liu", "incident_date": "2026-03-03", "loss_type": "theft", "estimated_amount": 6300},
+  "HM-CLM-004": {"policy_number": "HM-2268-7741", "claimant_name": "Daniel Reyes", "incident_date": null, "loss_type": "property", "estimated_amount": 9100},
+  "HM-CLM-005": {"policy_number": "HM-5512-0386", "claimant_name": "Amara Nwosu", "incident_date": "2026-11-15", "loss_type": "property", "estimated_amount": 12400},
+  "HM-CLM-006": {"policy_number": "HM-6620-4417", "claimant_name": "Leo Martins", "incident_date": "2026-11-20", "loss_type": "auto", "estimated_amount": 3250},
+  "HM-CLM-007": {"policy_number": "HM-7734-9902", "claimant_name": null, "incident_date": "2026-11-09", "loss_type": "theft", "estimated_amount": 1450},
+  "HM-CLM-008": {"policy_number": "HM-8841-3305", "claimant_name": "Hannah Becker", "incident_date": "2026-11-18", "loss_type": "liability", "estimated_amount": 7800}
+}

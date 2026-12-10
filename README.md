@@ -1,0 +1,111 @@
+# Zero to hero: Claude forward deployed engineer
+
+A 21-day learning environment that takes you from first API call to running a
+customer pilot with Claude. It follows the order of Anthropic Academy's
+**Claude Forward Deployed Engineer** learning path, and it drills the five
+domains of the **Claude Certified Architect – Foundations** exam.
+
+Every day is a customer story with goals, ordered readings, steps, a lab with
+automated tests, a quiz, and a solution walkthrough you open after you try.
+
+## What's inside
+
+| Part | Where | What it does |
+|---|---|---|
+| Curriculum | `curriculum/` | 21 days of stories, goals, readings, steps, quizzes, and solutions, plus customer scenarios and exam-style questions. |
+| Labs | `labs/` | 18 hands-on labs. You edit `exercise.py`; tests check your work offline. |
+| Progress watcher | `fde.py` | Runs your tests, records results, and compares your progress with the calendar. |
+| Dashboard | `dashboard/` | Interactive view of the plan: checklists, quizzes, scenarios, mock exam, and progress. |
+| References | `docs/REFERENCES.md` | Every Anthropic source the program uses. Each link was checked on 8 December 2026. |
+
+## Quick start
+
+You need Python 3.9 or later and pytest (`pip install pytest`).
+
+Run one command from this folder each time you sit down to study:
+
+```bash
+python3 fde.py
+```
+
+It does the following:
+
+- Sets your start date to today the first time you run it.
+- Prints today's day number, title, and lab file.
+- Opens the dashboard in your browser at `http://localhost:8021/dashboard/`, or
+  the next free port.
+- Watches every lab and reruns its tests each time you save a file. The
+  dashboard shows the new results within 5 seconds.
+
+To stop, press Ctrl+C. Your progress is already saved, so you don't need to
+save anything first. To start on a different date, run
+`python3 fde.py start 2026-12-14` once before you begin.
+
+## Daily routine
+
+1. Read the story and the goals. Know what the customer needs before you open a doc.
+2. Study the **Learn** list in order. Tick each item in the dashboard.
+3. Work through the steps. Edit the lab's `exercise.py` until `python3 fde.py test <id>` passes.
+4. Answer the quiz. Read every explanation, including those for the questions you got right.
+5. Open the solution walkthrough and the lab's `SOLUTION.md`. Note one thing you'd do differently.
+6. Log one sentence: `python3 fde.py log "Truncation hides in stop_reason, not in the text."`
+
+Days 6 and 13 are scenario drills, day 20 is the capstone, and days 7, 14, and 21
+are reviews. On review days, attempt the week's customer scenarios in the
+dashboard and take a mock exam.
+
+## The three weeks
+
+| Week | Theme | Academy courses | Exam domains |
+|---|---|---|---|
+| 1 | Foundations: single calls, done well | AI Capabilities and Limitations, AI Fluency for Builders, Claude Platform and Model Foundations, Choosing the right Claude model | 4 Prompt engineering and structured output, 5 Context management and reliability |
+| 2 | Build: tools, agents, and MCP | Claude Platform 101, Introduction to Model Context Protocol | 1 Agentic architecture, 2 Tool design and MCP, 5 Reliability |
+| 3 | Ship: Claude Code, skills, and pilot delivery | Claude Code 101, Claude Code in action, Introduction to agent skills, Delivery Methodology, Driving enterprise adoption of Claude | 3 Claude Code configuration and workflows, plus production and delivery |
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `python3 fde.py` | Study mode: today's plan, the dashboard, and the test watcher in one command. |
+| `python3 fde.py start [YYYY-MM-DD]` | Sets the program start date. |
+| `python3 fde.py today` | Prints today's story, goals, readings, steps, and lab. |
+| `python3 fde.py day w2d3` | Prints any day. |
+| `python3 fde.py test w1d1` | Runs one lab's tests and records the result. |
+| `python3 fde.py watch [w1d1]` | Reruns tests each time you save a lab file. |
+| `python3 fde.py status` | Runs every lab and reports whether you're ahead or behind. |
+| `python3 fde.py serve` | Serves the dashboard on port 8021. |
+| `python3 fde.py verify` | Checks that every reference solution passes. Use it if something seems broken. |
+| `python3 fde.py log "note"` | Adds a dated note to `progress/journal.md`. |
+
+## Optional: call the real API
+
+The labs run offline against a fake client, so you need no API key and spend
+nothing. To try your code against Claude:
+
+1. Use Python 3.10 or later and run `pip install anthropic`.
+2. Sign in with `ant auth login`, or export `ANTHROPIC_API_KEY`.
+3. Run a lab's live tests: `FDE_LIVE=1 python3 fde.py test w1d1`.
+
+Live calls cost money. The default model is `claude-opus-5-5`.
+
+## Where your progress lives
+
+- `progress/progress.json`: lab test results, written by `fde.py`.
+- `progress/journal.md`: your log entries.
+- Your browser's local storage: checklists, quiz answers, scenario answers, and
+  mock exams. Back them up from the dashboard's **Progress** page with **Export**.
+
+## About the sources
+
+The program is built from Anthropic's public learning material: Anthropic
+Academy courses, the Claude Developer Platform and Claude Code docs, Anthropic
+Engineering articles, the Anthropic courses and cookbooks on GitHub, and the
+public exam guide. Anthropic hasn't reviewed or endorsed this environment; it
+organizes their material into a schedule with labs and tests. The exam-style
+questions are original practice items, not questions from the real exam.
+
+The FDE learning path and the certification exams are on the Anthropic Partner
+Academy (`anthropic.skilljar.com`) and are open to people at Claude Partner
+Network organizations. Seven of the path's courses are also free for everyone on
+Claude Academy (`academy.claude.com`), and the curriculum links there. For the
+three partner-only courses, each day names a public substitute.

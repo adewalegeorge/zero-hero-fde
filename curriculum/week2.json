@@ -1,0 +1,1487 @@
+{
+  "week": 2,
+  "title": "Build: tools, agents, and MCP",
+  "theme": "Week 1 taught you to make one call well. This week you give Claude hands: tools, an agent loop, an MCP server, workflows, a multi-agent coordinator, and the code-level guardrails that make all of it safe to run against a real business. The spine is Anthropic's \"Building effective agents\": start with the simplest pattern that works, enforce in code what must never fail, and add autonomy only when an evaluation shows you need it. Every day is grounded in Northwind Outfitters (fictional), whose support team wants to resolve more tickets without new refund risk, so you finish the week with an agent you could defend in a pilot review.",
+  "academy_courses": [
+    "claude-platform-101",
+    "introduction-to-model-context-protocol",
+    "model-context-protocol-advanced-topics",
+    "introduction-to-subagents"
+  ],
+  "exam_domains": [
+    1,
+    2,
+    5
+  ],
+  "outcomes": [
+    "Write tool definitions with descriptions and strict schemas that make tool selection reliable.",
+    "Implement an agent loop that follows `stop_reason`, handles parallel tool calls, and turns failures into `is_error` results.",
+    "Build an MCP server that separates protocol errors from tool errors and returns structured, retry-aware error metadata.",
+    "Choose between prompt chaining, routing, parallelization, evaluator-optimizer, and a full agent, and justify the choice to a customer.",
+    "Orchestrate subagents with explicit context, preserved provenance, visible conflicts, and partial results instead of crashes.",
+    "Enforce business rules with prerequisite gates and hooks, and write handoffs a human can act on.",
+    "Evaluate a support agent on first-contact resolution, escalation accuracy, and policy violations."
+  ],
+  "days": [
+    {
+      "id": "w2d1",
+      "day_number": 8,
+      "title": "Tool use and the agent loop",
+      "type": "lab",
+      "hours": 6,
+      "exam_tasks": [
+        "1.1",
+        "2.1",
+        "2.3"
+      ],
+      "story": {
+        "customer": "Northwind Outfitters (fictional)",
+        "situation": "Northwind is an outdoor-gear retailer whose 120 support agents handle about 9,000 tickets a week; 41% are \"where is my order?\" or \"can I return this?\". An internal prototype gives Claude one generic `query_backend` tool and ends the loop when the model writes \"done\". In testing, it answered about the wrong customer twice and lost one of two parallel lookups.",
+        "ask": "Replace the prototype with two purpose-specific tools, `get_customer` and `lookup_order`, and an agent loop that support director Priya Raman can trust to finish every lookup it starts."
+      },
+      "goals": [
+        "By the end of the day you can write tool descriptions that say what a tool returns, when to use it, and when to use a different tool.",
+        "You can define strict input schemas with `required`, `additionalProperties: false`, and `strict: true`.",
+        "You can run the agent loop on `stop_reason`: continue on `tool_use`, stop on anything else.",
+        "You can return all results from a parallel tool turn in one user message.",
+        "You can turn unknown tools and exceptions into `is_error` results the model can recover from."
+      ],
+      "learn": [
+        {
+          "title": "Claude Platform 101 (Academy course, tool use modules)",
+          "url": "https://academy.claude.com/courses/claude-platform-101",
+          "source": "Anthropic Academy",
+          "minutes": 60,
+          "why": "The platform's building blocks and where tool use fits among them."
+        },
+        {
+          "title": "Tool use overview",
+          "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview",
+          "source": "Claude Docs",
+          "minutes": 30,
+          "why": "The request and response shapes of the loop you implement today."
+        },
+        {
+          "title": "Define tools",
+          "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+          "source": "Claude Docs",
+          "minutes": 25,
+          "why": "How to write descriptions and schemas, including strict mode."
+        },
+        {
+          "title": "Parallel tool use",
+          "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "Why all results for one turn go back in a single user message."
+        },
+        {
+          "title": "Writing effective tools for agents",
+          "url": "https://www.anthropic.com/research/writing-tools-for-agents",
+          "source": "Anthropic Engineering",
+          "minutes": 30,
+          "why": "How tool names, descriptions, and outputs shape agent behavior."
+        },
+        {
+          "title": "Tool use (GitHub course)",
+          "url": "https://github.com/anthropics/courses/tree/master/tool_use",
+          "source": "Anthropic Courses (GitHub)",
+          "minutes": 60,
+          "why": "Hands-on notebooks that build the loop step by step."
+        }
+      ],
+      "steps": [
+        "Read the tool use overview and the define tools page, then write one sentence on what `stop_reason` values your loop must handle.",
+        "Read \"Writing effective tools for agents\" and list three properties of a good tool description.",
+        "Open `labs/w2d1_tool_use/exercise.py` and read every docstring.",
+        "Implement `define_tools()`, writing each description before its schema.",
+        "Implement `execute_tool_calls()` so unknown tools and exceptions become `is_error` results.",
+        "Implement `run_agent()` and add the `max_turns` safety net last.",
+        "Run `python3 fde.py test w2d1` until every test passes.",
+        "Write a before-and-after note for Priya comparing `query_backend` with your two tools."
+      ],
+      "lab": {
+        "id": "w2d1",
+        "path": "labs/w2d1_tool_use",
+        "command": "python3 fde.py test w2d1",
+        "summary": "You build two strict, well-described tools and a manual agent loop that handles parallel calls and tool errors."
+      },
+      "solution": {
+        "summary": "Two purpose-specific tools with four-part descriptions and strict schemas replace one generic tool. The loop appends full assistant blocks, returns every tool result in one user message, and ends only when `stop_reason` isn't `tool_use`.",
+        "walkthrough": [
+          "Each description states what the tool returns, when to use it, when to use the other tool, and the input format with an example.",
+          "Each schema lists every property in `required` and sets `additionalProperties: false`; `strict: true` makes the API enforce it.",
+          "`execute_tool_calls()` returns one `tool_result` per `tool_use` block in order, catching unknown tools and exceptions as `is_error` results.",
+          "`run_agent()` appends the assistant turn as content blocks, then one user message holding every result.",
+          "The loop checks `stop_reason` after each response; text such as \"I'm done\" never ends it.",
+          "`max_turns` is checked before each request, so it only stops a model that keeps asking for tools."
+        ],
+        "pitfalls": [
+          "Ending the loop on assistant text: text and `tool_use` blocks can share one response, so the loop quits with work undone.",
+          "Sending parallel results in separate user messages: the API expects them together, and the request fails.",
+          "Storing only the assistant's text: later `tool_result` blocks point to `tool_use` ids that no longer exist.",
+          "Letting an exception escape: one timeout becomes a failed conversation instead of a recoverable error.",
+          "Writing \"Gets data\" descriptions: two vague tools make selection a coin toss."
+        ],
+        "fde_takeaway": "Most \"wrong tool\" incidents you meet at customers are description bugs, and fixing them is the fastest trust you can earn."
+      },
+      "quiz": [
+        {
+          "q": "Your loop receives a response with a text block \"All done, here's your answer\" followed by a `tool_use` block, and `stop_reason` is `tool_use`. What should the loop do?",
+          "options": [
+            "Run the tool, append the result, and call the API again.",
+            "Return the text to the user, because the model said it's done.",
+            "Discard the tool call, because the text contradicts it.",
+            "Ask the model to clarify whether it's done."
+          ],
+          "answer": 0,
+          "why": "`stop_reason` is the termination signal. The text is commentary. Returning or discarding acts on natural language instead of the protocol, and asking for clarification wastes a turn when the protocol already answered."
+        },
+        {
+          "q": "The model asks for `get_customer` and `lookup_order` in one response. How do you send the results back?",
+          "options": [
+            "Two user messages, one per result, in the order the tools finished.",
+            "One user message with the two results merged into a single text block.",
+            "One assistant message containing both results.",
+            "One user message containing both `tool_result` blocks."
+          ],
+          "answer": 3,
+          "why": "All results for one assistant turn go in the next user message as separate `tool_result` blocks with matching ids. Separate messages break the pairing, results never go in an assistant message, and merging into text loses the `tool_use_id` link."
+        },
+        {
+          "q": "Northwind's agent keeps calling `search_knowledge_base` when the customer gives an order number. The descriptions are \"Searches data\" and \"Looks up data\". What's the best first fix?",
+          "options": [
+            "Add \"ALWAYS use lookup_order for orders\" in capital letters to the system prompt.",
+            "Force `tool_choice` to `lookup_order` on every request.",
+            "Rewrite both descriptions to say what each returns, when to use it, and when to use the other.",
+            "Merge both tools into one `query` tool."
+          ],
+          "answer": 2,
+          "why": "Descriptions are the main signal for selection, so fixing overlap there addresses the cause. Shouting in the prompt is brittle, forcing a tool breaks every non-order ticket (and returns 400 on `claude-opus-5-5`), and merging tools makes the ambiguity worse."
+        },
+        {
+          "q": "On `claude-opus-5-5`, you want the model to always produce valid input for `lookup_order`. What should you use?",
+          "options": [
+            "`tool_choice: {\"type\": \"any\"}`.",
+            "`tool_choice: auto` with `strict: true` and a schema that sets `required` and `additionalProperties: false`.",
+            "`tool_choice: {\"type\": \"tool\", \"name\": \"lookup_order\"}`.",
+            "No schema, plus validation of the input in your backend."
+          ],
+          "answer": 1,
+          "why": "Forced `tool_choice` (`any` or a named tool) returns HTTP 400 on `claude-opus-5-5`. Strict schemas make the API guarantee valid input. Backend-only validation catches errors late and wastes a turn."
+        },
+        {
+          "q": "A tool raises `TimeoutError` while the model is helping a customer. What should your executor return?",
+          "options": [
+            "A `tool_result` with the same `tool_use_id`, `is_error: true`, and a message that says the tool timed out.",
+            "Raise the exception so the conversation ends cleanly.",
+            "Nothing; drop the call and continue the loop.",
+            "A `tool_result` with empty content, so the model assumes no data."
+          ],
+          "answer": 0,
+          "why": "An error result keeps the protocol valid and lets the model retry or explain. Dropping the result breaks the `tool_use` pairing, raising kills the conversation, and empty content makes the model treat a failure as a valid empty answer."
+        }
+      ],
+      "deliverable": "A tested agent loop with two production-quality tool definitions, plus a one-page before-and-after note on tool design for Northwind's support director."
+    },
+    {
+      "id": "w2d2",
+      "day_number": 9,
+      "title": "MCP: build a server",
+      "type": "lab",
+      "hours": 6,
+      "exam_tasks": [
+        "2.2",
+        "2.4"
+      ],
+      "story": {
+        "customer": "Northwind Outfitters (fictional)",
+        "situation": "Platform lead Marcus Bell wants the order system exposed once, through the Model Context Protocol (MCP), so the support agent, engineers' Claude Code sessions, and a planned returns assistant share one integration. Last quarter an internal bot retried a failed cancellation 40 times because every error said \"Operation failed\".",
+        "ask": "Build an MCP-style order server whose errors tell the agent whether to retry, fix its input, or explain a rule, and that never reports \"no orders\" when the backend is down."
+      },
+      "goals": [
+        "By the end of the day you can explain the roles of MCP hosts, clients, and servers, and when to use tools, resources, or prompts.",
+        "You can implement `initialize`, `tools/list`, `tools/call`, `resources/list`, and `resources/read` over JSON-RPC 2.0.",
+        "You can separate protocol errors (JSON-RPC `error`) from tool errors (`result` with `isError: true`).",
+        "You can return `errorCategory` and `isRetryable` metadata for transient, validation, permission, and business errors.",
+        "You can tell an access failure apart from a valid empty result.",
+        "You can explain project-scoped `.mcp.json` with environment variable expansion versus user-scoped configuration."
+      ],
+      "learn": [
+        {
+          "title": "Introduction to Model Context Protocol (Academy course)",
+          "url": "https://academy.claude.com/courses/introduction-to-model-context-protocol",
+          "source": "Anthropic Academy",
+          "minutes": 60,
+          "why": "The architecture and primitives you implement in the lab."
+        },
+        {
+          "title": "MCP introduction",
+          "url": "https://modelcontextprotocol.io/docs/getting-started/intro",
+          "source": "MCP",
+          "minutes": 20,
+          "why": "A short map of hosts, clients, servers, and transports."
+        },
+        {
+          "title": "MCP specification (2025-11-25)",
+          "url": "https://modelcontextprotocol.io/specification/2025-11-25",
+          "source": "MCP",
+          "minutes": 40,
+          "why": "The exact methods, result shapes, and error rules; read the tools and resources sections."
+        },
+        {
+          "title": "MCP in Claude Code",
+          "url": "https://code.claude.com/docs/en/mcp",
+          "source": "Claude Code Docs",
+          "minutes": 20,
+          "why": "How teams configure servers with `.mcp.json`, scopes, and environment variables."
+        },
+        {
+          "title": "MCP: Advanced Topics (Academy course)",
+          "url": "https://academy.claude.com/courses/model-context-protocol-advanced-topics",
+          "source": "Anthropic Academy",
+          "minutes": 45,
+          "why": "Transports, sampling, and production concerns beyond the basics."
+        },
+        {
+          "title": "MCP Python SDK",
+          "url": "https://github.com/modelcontextprotocol/python-sdk",
+          "source": "MCP",
+          "minutes": 15,
+          "why": "The official SDK and FastMCP, for the stretch port."
+        }
+      ],
+      "steps": [
+        "Complete the first Academy MCP modules, then read the MCP introduction.",
+        "Read the tools and resources sections of the specification and note the result shape of `tools/call`.",
+        "Open `labs/w2d2_mcp_server/exercise.py`; the data, `TOOLS`, and `RESOURCES` are complete.",
+        "Implement `tool_result()` and `tool_error()`, deciding which categories are retryable before you code.",
+        "Implement `OrderServer.handle()`: envelope checks, notifications, and the method table.",
+        "Implement `tools/call` with protocol checks first and tool logic second.",
+        "Implement `serve()` for newline-delimited JSON over stdio.",
+        "Run `python3 fde.py test w2d2`, then pipe a `tools/list` request into the server by hand.",
+        "Read the MCP in Claude Code page and draft the `.mcp.json` entry Marcus's team would commit, with the token in an environment variable."
+      ],
+      "lab": {
+        "id": "w2d2",
+        "path": "labs/w2d2_mcp_server",
+        "command": "python3 fde.py test w2d2",
+        "summary": "You build a standard-library JSON-RPC 2.0 MCP-style order server with tools, resources, structured errors, and a stdio transport."
+      },
+      "solution": {
+        "summary": "A method table dispatches JSON-RPC requests. Malformed requests become JSON-RPC errors; tool failures become `isError` results with `errorCategory`, `isRetryable`, and an optional customer-facing message. The outage check runs first, so a down backend never looks like \"not found\".",
+        "walkthrough": [
+          "`handle()` rejects envelopes without `jsonrpc: \"2.0\"` or a `method`, returns `None` for notifications, and maps unknown methods to -32601.",
+          "Unknown tool names and missing `arguments` raise an internal invalid-params error that becomes -32602.",
+          "`tools/call` checks `backend_up` first and returns a retryable `transient` error when it's down.",
+          "`search_orders` returns an empty list with `isError: false` when nothing matches.",
+          "Bad or unknown order IDs are `validation` errors, corporate orders are `permission` errors, and cancelling a shipped order is a `business` error with a `customerMessage`.",
+          "`resources/read` returns the policy text, and an unknown URI returns -32002.",
+          "`serve()` reads one JSON object per line, answers parse errors with -32700, skips notifications, and flushes after each write."
+        ],
+        "pitfalls": [
+          "One generic error for every failure: the agent retries permission errors and gives up on timeouts.",
+          "Returning an empty list during an outage: the agent tells the customer they have no orders.",
+          "Using JSON-RPC errors for bad tool input: many clients never show those to the model, so it can't correct itself.",
+          "Responding to notifications: clients that match by `id` get confused.",
+          "Committing API tokens in `.mcp.json` instead of using `${VAR}` expansion."
+        ],
+        "fde_takeaway": "Your MCP server is where a customer's messy legacy errors become a contract an agent can reason about, and it's reusable across every Claude surface they adopt."
+      },
+      "quiz": [
+        {
+          "q": "Northwind's `search_orders` tool finds no orders for an email address. What should it return?",
+          "options": [
+            "A JSON-RPC error with code -32602.",
+            "A result with `isError: false` and an empty `orders` list.",
+            "A result with `isError: true` and `errorCategory: \"validation\"`.",
+            "A result with `isError: true` and `isRetryable: true`."
+          ],
+          "answer": 1,
+          "why": "A query that ran and found nothing succeeded. Marking it as an error makes the agent retry or apologize for a failure that didn't happen; a protocol error is for malformed requests."
+        },
+        {
+          "q": "The order backend times out. Which response helps the agent most?",
+          "options": [
+            "An `isError: true` result whose payload has `errorCategory: \"transient\"`, `isRetryable: true`, and a message.",
+            "`{\"isError\": true, \"content\": [{\"type\": \"text\", \"text\": \"Operation failed\"}]}`",
+            "An `isError: false` result with an empty list.",
+            "A JSON-RPC error with code -32601."
+          ],
+          "answer": 0,
+          "why": "Category and retryability let the agent retry instead of guessing. A generic message hides the cause, an empty success hides the outage, and -32601 means the method doesn't exist."
+        },
+        {
+          "q": "A customer asks to cancel an order that shipped yesterday. Which error category fits, and should the agent retry?",
+          "options": [
+            "`transient`; retry with backoff.",
+            "`validation`; retry with a corrected order ID.",
+            "`permission`; retry with elevated credentials.",
+            "`business`; don't retry, and explain the rule and the return option."
+          ],
+          "answer": 3,
+          "why": "A policy rule blocks the action, so retrying can't succeed. A customer-facing message lets the agent offer the alternative without inventing policy."
+        },
+        {
+          "q": "Marcus wants every engineer's Claude Code to use the team's order MCP server, with each person's own API token. What should the team commit?",
+          "options": [
+            "A user-scoped config in each engineer's home directory.",
+            "A project-scoped `.mcp.json` with a shared token checked in.",
+            "A project-scoped `.mcp.json` that references the token as `${NORTHWIND_API_TOKEN}`.",
+            "Nothing; each engineer adds the server by hand."
+          ],
+          "answer": 2,
+          "why": "Project scope shares the server definition through version control, and environment variable expansion keeps secrets out of the repository. User scope is for personal or experimental servers."
+        },
+        {
+          "q": "Agents keep making five `lookup_order` calls to discover which order statuses exist. What's the better design?",
+          "options": [
+            "Add a `list_statuses` sentence to every tool description.",
+            "Expose the status glossary as an MCP resource.",
+            "Raise the agent's iteration cap.",
+            "Return every status in every order lookup."
+          ],
+          "answer": 1,
+          "why": "Resources expose catalogs and reference content so the agent can read them without exploratory tool calls. Stuffing the data into descriptions or every result bloats context, and a higher cap only allows more waste."
+        }
+      ],
+      "deliverable": "A working MCP-style order server with structured errors and a stdio transport, plus a draft `.mcp.json` for Northwind's platform team."
+    },
+    {
+      "id": "w2d3",
+      "day_number": 10,
+      "title": "Workflows before agents",
+      "type": "lab",
+      "hours": 6,
+      "exam_tasks": [
+        "1.6",
+        "4.6"
+      ],
+      "story": {
+        "customer": "Northwind Outfitters (fictional)",
+        "situation": "VP of customer experience Elena Okafor wants \"one autonomous agent for every ticket\". Support operations manager Tomás Reyes points out that 70% of tickets fall into five predictable categories, every reply must follow the return policy, and a duplicate-refund incident last year cost $18,000.",
+        "ask": "Show Elena, with working code, which ticket types a routed workflow handles better than an agent, and where an agent earns its extra cost."
+      },
+      "goals": [
+        "By the end of the day you can name the workflow patterns in \"Building effective agents\" and say when each fits.",
+        "You can route a ticket with the fast model and send unexpected labels to a safe catch-all.",
+        "You can chain prompts with code gates that stop bad intermediate output.",
+        "You can turn several samples into one decision by voting, and treat a tie as a reason to escalate.",
+        "You can run an evaluator-optimizer loop with an independent evaluator in a fresh context.",
+        "You can explain when a fixed pipeline beats dynamic decomposition, and why large reviews use per-file passes plus a cross-file pass."
+      ],
+      "learn": [
+        {
+          "title": "Building effective agents",
+          "url": "https://www.anthropic.com/research/building-effective-agents",
+          "source": "Anthropic Engineering",
+          "minutes": 45,
+          "why": "The primary spine of the week: workflows first, agents when the task demands them."
+        },
+        {
+          "title": "Prompting best practices",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+          "source": "Claude Docs",
+          "minutes": 25,
+          "why": "Read the prompt chaining guidance that underpins today's `chain()`."
+        },
+        {
+          "title": "Ticket routing",
+          "url": "https://platform.claude.com/docs/en/about-claude/use-case-guides/ticket-routing",
+          "source": "Claude Docs",
+          "minutes": 25,
+          "why": "A production routing design with evaluation advice you can reuse at Northwind."
+        },
+        {
+          "title": "Claude Cookbooks",
+          "url": "https://github.com/anthropics/claude-cookbooks",
+          "source": "Claude Cookbooks",
+          "minutes": 30,
+          "why": "Find the agent pattern notebooks and compare them with your implementations."
+        }
+      ],
+      "steps": [
+        "Read \"Building effective agents\" and write one sentence per pattern on where it fits at Northwind.",
+        "Read the ticket routing guide and note how it evaluates the router.",
+        "Implement `route()` with the fast model and an `other` fallback.",
+        "Implement `chain()` with a gate after every step.",
+        "Implement `vote()`, returning `None` on a tie.",
+        "Implement `evaluator_optimizer()` with a fresh evaluator request each round.",
+        "Run `python3 fde.py test w2d3` until every test passes.",
+        "Write a half-page recommendation to Elena: workflow or agent for each of Northwind's five top ticket types, and the evidence that would change your mind."
+      ],
+      "lab": {
+        "id": "w2d3",
+        "path": "labs/w2d3_workflows",
+        "command": "python3 fde.py test w2d3",
+        "summary": "You build a router, a gated prompt chain, a majority vote, and an evaluator-optimizer loop."
+      },
+      "solution": {
+        "summary": "Each pattern is a few lines of ordinary code around single-turn calls. The value comes from the parts that are code: label validation, gates, tie handling, and an evaluator that never sees the generator's reasoning.",
+        "walkthrough": [
+          "`route()` lists the handler names in the system prompt, calls the fast model with a small `max_tokens`, normalizes the label, and falls back to `other`.",
+          "`chain()` formats each template with the previous output and calls the gate after every step, stopping at the first failure.",
+          "`vote()` discards unparseable samples, counts the rest, and returns a winner only when one label leads outright.",
+          "`evaluator_optimizer()` sends the task and draft to a separate request with the evaluator's system prompt and treats invalid JSON as a failed review.",
+          "Revisions include the previous draft and the feedback, and the loop stops on a pass or after `max_rounds` evaluations."
+        ],
+        "pitfalls": [
+          "Indexing handlers with the raw label: the first creative reply raises `KeyError` in production.",
+          "Routing with the most expensive model: classification at volume costs many times more for little gain.",
+          "Checking quality only at the end of a chain: a bad extraction becomes a confident wrong reply.",
+          "Breaking ties by order: disagreement that should trigger review disappears.",
+          "Asking the generator to review itself in the same conversation: it mostly agrees with its own reasoning."
+        ],
+        "fde_takeaway": "Customers often ask for an agent when a workflow is cheaper, more predictable, and easier to approve; matching the architecture to the task is core FDE judgment."
+      },
+      "quiz": [
+        {
+          "q": "Northwind's refund replies follow the same steps every time: extract order facts, check policy, draft, and polish. Which pattern fits best?",
+          "options": [
+            "An autonomous agent with all tools available.",
+            "Majority voting over five full replies.",
+            "Prompt chaining with code gates between steps.",
+            "An orchestrator that plans subtasks at run time."
+          ],
+          "answer": 2,
+          "why": "The steps are known in advance, so a fixed chain is cheaper and testable, and gates catch bad intermediate output. Agents and orchestrators suit tasks whose steps you can't predict; voting doesn't produce a multi-step reply."
+        },
+        {
+          "q": "Your router's model replies \"This looks like a billing issue\" instead of a category name. What should `route()` do?",
+          "options": [
+            "Raise `KeyError` so the bug is visible.",
+            "Send the ticket to the `other` catch-all handler and log the label.",
+            "Retry the classification until it returns a valid label.",
+            "Pick the category whose name appears first in the reply."
+          ],
+          "answer": 1,
+          "why": "A catch-all keeps the ticket moving and the log exposes prompt problems. Raising drops a customer's ticket, unbounded retries cost money, and substring matching misroutes replies that mention several categories."
+        },
+        {
+          "q": "Five samples for \"refund or replacement?\" come back 2 refund, 2 replacement, and 1 unparseable. What should `vote()` return?",
+          "options": [
+            "`None`, so the caller can escalate or ask a human.",
+            "`replacement`, because replacements are cheaper.",
+            "`refund`, because it was sampled first.",
+            "Run a sixth sample and return its label."
+          ],
+          "answer": 0,
+          "why": "A tie means the model is genuinely uncertain. Returning `None` surfaces that. Ordering or cost-based tie-breaks hide disagreement, and one extra sample turns a coin flip into a decision."
+        },
+        {
+          "q": "Why does `evaluator_optimizer()` send the evaluator a brand-new request instead of asking the generator \"Is this draft good?\" in the same conversation?",
+          "options": [
+            "A new request is cheaper.",
+            "The evaluator needs a different model.",
+            "The API doesn't allow two system prompts in one conversation.",
+            "The generator's reasoning context makes it less likely to question its own draft; an independent instance judges the draft on its merits."
+          ],
+          "answer": 3,
+          "why": "Self-review in the same session tends to confirm earlier reasoning. Cost isn't the reason, a conversation has one system prompt anyway, and the evaluator can use the same model."
+        },
+        {
+          "q": "A 14-file pull request gets one review call, and the findings are shallow and contradictory. What's the better design?",
+          "options": [
+            "Use a bigger context window and the same single call.",
+            "Run the same single-call review three times and keep the union.",
+            "Run one focused pass per file for local issues, then one cross-file pass for data flow and integration.",
+            "Ask the model to think harder in the prompt."
+          ],
+          "answer": 2,
+          "why": "Splitting the review avoids attention dilution, and the integration pass catches issues that span files. More context or repetition keeps the dilution, and asking for more effort doesn't change the structure."
+        }
+      ],
+      "deliverable": "Four tested workflow building blocks and a written recommendation to Northwind's VP on workflow versus agent for each top ticket type."
+    },
+    {
+      "id": "w2d4",
+      "day_number": 11,
+      "title": "Multi-agent orchestration",
+      "type": "lab",
+      "hours": 6,
+      "exam_tasks": [
+        "1.2",
+        "1.3",
+        "5.3",
+        "5.6"
+      ],
+      "story": {
+        "customer": "Lumen Ridge Research (fictional)",
+        "situation": "Lumen Ridge is a 40-person market research firm whose clients include Northwind Outfitters. A prototype research agent cut first-draft studies from 30 hours to two, but head of research Dr. Amara Lindqvist stopped using it after it reported an unsourced market size, silently picked one of two conflicting statistics, and returned nothing when one web search timed out.",
+        "ask": "Rebuild the system as a coordinator with subagents so every claim carries a source and location, conflicts stay visible, and one failure produces a partial report with marked gaps."
+      },
+      "goals": [
+        "By the end of the day you can design a hub-and-spoke coordinator that routes every subagent call through itself.",
+        "You can write self-contained subagent prompts, because subagents don't inherit the coordinator's context.",
+        "You can preserve claim-source mappings (source, location, confidence) from subagent output to the final report.",
+        "You can detect conflicting claims and keep both with attribution.",
+        "You can recover locally from transient subagent failures and record unrecoverable ones as gaps with partial results.",
+        "You can explain the Agent SDK's Task tool, `AgentDefinition`, and why `allowedTools` must include `\"Task\"`."
+      ],
+      "learn": [
+        {
+          "title": "How we built our multi-agent research system",
+          "url": "https://www.anthropic.com/research/multi-agent-research-system",
+          "source": "Anthropic Engineering",
+          "minutes": 40,
+          "why": "How a lead agent delegates, what subagents return, and what it costs."
+        },
+        {
+          "title": "Introduction to subagents (Academy course)",
+          "url": "https://academy.claude.com/courses/introduction-to-subagents",
+          "source": "Anthropic Academy",
+          "minutes": 45,
+          "why": "When subagents help, how they isolate context, and how to configure them."
+        },
+        {
+          "title": "Subagents",
+          "url": "https://code.claude.com/docs/en/sub-agents",
+          "source": "Claude Code Docs",
+          "minutes": 20,
+          "why": "Subagent definitions, tool restrictions, and descriptions that drive delegation."
+        },
+        {
+          "title": "Agent SDK overview",
+          "url": "https://code.claude.com/docs/en/agent-sdk/overview",
+          "source": "Claude Code Docs",
+          "minutes": 20,
+          "why": "Where the Task tool, `AgentDefinition`, and hooks live in the SDK."
+        },
+        {
+          "title": "Contextual retrieval",
+          "url": "https://www.anthropic.com/research/contextual-retrieval",
+          "source": "Anthropic Engineering",
+          "minutes": 25,
+          "why": "How retrieval quality limits a document-analysis subagent, and how to improve it."
+        }
+      ],
+      "steps": [
+        "Read the multi-agent research system article and list what the lead agent tells each subagent.",
+        "Take the subagents course and the subagents docs page; note how tool restrictions are configured.",
+        "Implement `build_subagent_prompt()` and check it against the question: could a contractor do the work from this prompt alone?",
+        "Implement `detect_conflicts()`, treating agreement as corroboration and disagreement as conflict.",
+        "Implement `Coordinator.plan()` and `dispatch()` with local retries.",
+        "Implement `run()` so each failure becomes a gap and the report shows coverage.",
+        "Run `python3 fde.py test w2d4` until every test passes.",
+        "Sketch, in prose, how the same design maps to Agent SDK subagents spawned through the Task tool."
+      ],
+      "lab": {
+        "id": "w2d4",
+        "path": "labs/w2d4_multi_agent",
+        "command": "python3 fde.py test w2d4",
+        "summary": "You build a coordinator that plans, dispatches self-contained subagent calls, keeps provenance, flags conflicts, and records gaps."
+      },
+      "solution": {
+        "summary": "The coordinator plans with the default model and dispatches each subtask to a fresh, fast-model request with a self-contained prompt. Findings without provenance are dropped, conflicts keep every source, and failures become gaps instead of crashes.",
+        "walkthrough": [
+          "`build_subagent_prompt()` includes the research goal, the subtask, prior context, and the JSON output contract.",
+          "`plan()` parses the planner's JSON and rejects unknown agent names before any work starts.",
+          "`dispatch()` sends exactly one user message per attempt, retries on exceptions or invalid JSON, and raises `SubagentError` after the last attempt.",
+          "Findings without a source, a location, or a numeric confidence are dropped during parsing.",
+          "`detect_conflicts()` groups by normalized topic and reports every finding in a group that holds different claims.",
+          "`run()` catches `SubagentError` per subtask, records what was attempted, and reports coverage."
+        ],
+        "pitfalls": [
+          "Writing \"analyze the documents we discussed\" in a subagent prompt: the subagent never saw that discussion.",
+          "Summarizing findings without sources: synthesis can't cite, and analysts can't verify.",
+          "Averaging or picking one conflicting statistic: the disagreement the analyst needed to see disappears.",
+          "Returning an empty result when a search failed: the report claims no evidence exists.",
+          "Letting one subagent exception end the run: nine good subtasks are thrown away."
+        ],
+        "fde_takeaway": "Research customers judge a system by its worst claim, so provenance, visible conflicts, and honest gaps matter more than raw coverage."
+      },
+      "quiz": [
+        {
+          "q": "A coordinator tells its synthesis subagent: \"Write the summary using what we found earlier.\" The summary is vague and uncited. What's the most likely cause?",
+          "options": [
+            "The synthesis subagent used the wrong model.",
+            "Synthesis subagents can't produce citations.",
+            "The coordinator's context window was full.",
+            "Subagents don't inherit the coordinator's context, so the findings weren't in its prompt."
+          ],
+          "answer": 3,
+          "why": "Context must be passed explicitly. The fix is to include the structured findings, with sources, in the synthesis prompt. The model choice and context window aren't the cause, and synthesis can cite when it receives sources."
+        },
+        {
+          "q": "Two credible sources report EUR 2.1 billion and EUR 1.6 billion for the same market. What should the report do?",
+          "options": [
+            "Report the average, EUR 1.85 billion.",
+            "Report the figure from the higher-confidence source only.",
+            "Report both figures with their sources and flag the conflict for the analyst.",
+            "Drop both figures, because the evidence is inconsistent."
+          ],
+          "answer": 2,
+          "why": "Annotating the conflict with attribution keeps information and lets a human reconcile it. Averaging invents a number no source reported, picking one hides the disagreement, and dropping both loses real evidence."
+        },
+        {
+          "q": "One of five subagents times out twice. What should the coordinator return?",
+          "options": [
+            "An error for the whole run, so the analyst reruns it.",
+            "The other four subagents' findings plus a gap entry that says what was attempted and why it failed.",
+            "The other four subagents' findings with no mention of the failure.",
+            "An empty findings list for the failed subtask, marked as success."
+          ],
+          "answer": 1,
+          "why": "Partial results with explicit gaps let the analyst decide what to do. Failing everything wastes good work, silent omission misleads, and an empty success claims a search found nothing when it never ran."
+        },
+        {
+          "q": "In the Claude Agent SDK, your coordinator never spawns subagents even though `AgentDefinition`s are configured. What should you check first?",
+          "options": [
+            "That the coordinator's `allowedTools` includes `\"Task\"`.",
+            "That each subagent has a `PostToolUse` hook.",
+            "That the subagents use the same model as the coordinator.",
+            "That `tool_choice` is set to `any`."
+          ],
+          "answer": 0,
+          "why": "The Task tool spawns subagents, so the coordinator must be allowed to call it. Hooks and matching models aren't required, and forcing `tool_choice` doesn't grant a tool that isn't allowed."
+        },
+        {
+          "q": "Your research coordinator should run three independent searches in parallel. What's the right pattern?",
+          "options": [
+            "Run the three searches in one subagent with all tools.",
+            "Have the first subagent spawn the other two.",
+            "Spawn each subagent in a separate coordinator turn.",
+            "Emit three Task calls in a single coordinator response."
+          ],
+          "answer": 3,
+          "why": "Several Task calls in one response run the subagents in parallel. One subagent with all tools loses isolation and focus, separate turns serialize the work, and subagent-to-subagent spawning bypasses the coordinator's control."
+        }
+      ],
+      "deliverable": "A tested coordinator that returns a sourced research report with flagged conflicts and marked gaps, and a short design note mapping it to Agent SDK subagents."
+    },
+    {
+      "id": "w2d5",
+      "day_number": 12,
+      "title": "Guarantees, not hopes",
+      "type": "lab",
+      "hours": 6,
+      "exam_tasks": [
+        "1.4",
+        "1.5",
+        "5.2",
+        "5.1"
+      ],
+      "story": {
+        "customer": "Northwind Outfitters (fictional)",
+        "situation": "Head of risk Grace Mbeki found that the prompt's \"always verify before refunding\" failed in 2 of 400 test conversations, the $500 supervisor rule lives only in the prompt, and mixed epoch and ISO 8601 timestamps once led the agent to say an order \"shipped in 1970\".",
+        "ask": "Build an enforcement layer in code: a verification prerequisite, a refund limit that redirects to a human, result normalization, and structured handoffs."
+      },
+      "goals": [
+        "By the end of the day you can explain why prompts give probabilistic compliance and code gives deterministic compliance.",
+        "You can build a gate that runs pre-tool hooks (block or redirect) and post-tool hooks (transform) around every call.",
+        "You can block `process_refund` until `get_customer` has verified the same customer.",
+        "You can block refunds over $500 and redirect to `escalate_to_human`.",
+        "You can normalize Unix epoch and ISO 8601 timestamps to UTC and numeric status codes to names.",
+        "You can write a structured handoff and a case facts block that survive long conversations."
+      ],
+      "learn": [
+        {
+          "title": "Hooks guide",
+          "url": "https://code.claude.com/docs/en/hooks-guide",
+          "source": "Claude Code Docs",
+          "minutes": 25,
+          "why": "How `PreToolUse` and `PostToolUse` hooks intercept tool calls in practice."
+        },
+        {
+          "title": "Hooks reference",
+          "url": "https://code.claude.com/docs/en/hooks",
+          "source": "Claude Code Docs",
+          "minutes": 20,
+          "why": "The events, inputs, and block decisions your gate mirrors."
+        },
+        {
+          "title": "Customer support agent",
+          "url": "https://platform.claude.com/docs/en/about-claude/use-case-guides/customer-support-chat",
+          "source": "Claude Docs",
+          "minutes": 30,
+          "why": "Escalation, guardrails, and evaluation for a support deployment."
+        },
+        {
+          "title": "Building agents with the Claude Agent SDK",
+          "url": "https://claude.com/resources/articles/building-agents-with-the-claude-agent-sdk",
+          "source": "Anthropic Engineering",
+          "minutes": 20,
+          "why": "How the SDK's agent loop, permissions, and hooks fit together."
+        },
+        {
+          "title": "Claude Certified Architect – Foundations exam guide (Tasks 1.4, 1.5, 5.1, 5.2)",
+          "url": "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf",
+          "source": "Exam guide",
+          "minutes": 20,
+          "why": "The exact skills the exam expects for enforcement, hooks, context, and escalation."
+        }
+      ],
+      "steps": [
+        "Read the hooks guide and reference, focusing on how a `PreToolUse` hook blocks a call.",
+        "Read the exam guide's Tasks 1.4, 1.5, 5.1, and 5.2.",
+        "Implement `ToolGate.call()` in this order: pre-hooks, tool, post-hooks, state update, log.",
+        "Implement `require_verified_customer()` and `refund_limit()`.",
+        "Implement `normalize_record()` and check it against all four timestamp formats in the tests.",
+        "Implement `build_handoff()` and `case_facts_block()`.",
+        "Run `python3 fde.py test w2d5` until every test passes.",
+        "Write three escalation rules with one example each for Northwind's system prompt: an explicit request for a human, a policy gap, and no progress."
+      ],
+      "lab": {
+        "id": "w2d5",
+        "path": "labs/w2d5_guardrails_hooks",
+        "command": "python3 fde.py test w2d5",
+        "summary": "You build a hook-based tool gate with a verification prerequisite, a refund limit, result normalization, and structured handoffs."
+      },
+      "solution": {
+        "summary": "A small gate wraps every tool call. Pre-hooks block or redirect before the backend runs, post-hooks normalize results, and only real tool results change the verification state. Handoffs and case facts are strict, structured, and never paraphrased.",
+        "walkthrough": [
+          "`ToolGate.call()` runs pre-hooks in order and returns the first block with its reason and redirect.",
+          "Unknown tools and exceptions become error results, so the agent loop can pass them to the model.",
+          "Post-hooks transform the result before the gate updates `verified_customer_id` from a verified `get_customer` result.",
+          "`require_verified_customer()` compares the refund's `customer_id` with the verified id, so verifying someone else doesn't unlock it.",
+          "`refund_limit()` is a factory, and its block redirects to `escalate_to_human`.",
+          "`normalize_record()` returns a new object with UTC ISO 8601 timestamps and named statuses, and leaves unparseable values alone.",
+          "`build_handoff()` raises when the customer, issue, or recommended action is missing; `case_facts_block()` renders exact values in sorted order."
+        ],
+        "pitfalls": [
+          "Enforcing money rules only in the prompt: a small failure rate still means many bad refunds at volume.",
+          "Setting the verified flag because the model said it verified the customer.",
+          "Blocking without a redirect: the agent retries or gives up instead of escalating.",
+          "Escalating on sentiment: an upset customer with a simple question needs an answer.",
+          "Summarizing amounts and dates into vague text: \"about $600 soon\" loses the facts the next turn needs."
+        ],
+        "fde_takeaway": "Risk teams approve code they can test and audit, not prompt sentences, so put every rule that costs money in a gate."
+      },
+      "quiz": [
+        {
+          "q": "In 2 of 400 test runs, the agent processed a refund before verifying the customer, despite a clear system prompt rule. What's the most reliable fix?",
+          "options": [
+            "Add a programmatic prerequisite that blocks `process_refund` until `get_customer` returns a verified id for the same customer.",
+            "Add few-shot examples of verification before refunds.",
+            "Repeat the rule three times in the system prompt.",
+            "Lower the temperature."
+          ],
+          "answer": 0,
+          "why": "Prompt changes improve the odds but leave a non-zero failure rate. A gate in code makes the order deterministic. Repetition, examples, and sampling settings are all probabilistic."
+        },
+        {
+          "q": "A refund hook blocks a $640 refund. What should the blocked result tell the model?",
+          "options": [
+            "Nothing; return an empty success so the conversation continues.",
+            "\"Error.\"",
+            "To retry with $500 instead.",
+            "That refunds over $500 need a human, and to call `escalate_to_human` with a summary."
+          ],
+          "answer": 3,
+          "why": "A reason plus a redirect gives the agent a next step that follows policy. An empty success lies, a bare error leaves the agent guessing, and splitting the refund to dodge the limit violates policy."
+        },
+        {
+          "q": "One tool returns `1762178700` and another returns `2025-11-03T16:05:00+02:00` for timestamps. Where should you normalize them?",
+          "options": [
+            "In the system prompt, by explaining both formats.",
+            "In the final reply, by asking the model to double-check dates.",
+            "In a post-tool hook that converts both to UTC ISO 8601 before the model sees them.",
+            "Nowhere; the model can convert them."
+          ],
+          "answer": 2,
+          "why": "A post-tool hook makes the conversion deterministic and consistent for every call. Prompt explanations and self-checks are probabilistic, and leaving it to the model invites errors like \"shipped in 1970\"."
+        },
+        {
+          "q": "A customer writes: \"This is ridiculous, third time asking. Where is NW-100245?\" Policy covers order status. What should the agent do?",
+          "options": [
+            "Escalate at once, because the customer is angry.",
+            "Acknowledge the frustration and answer the status question.",
+            "Ask the customer to calm down before continuing.",
+            "Escalate if the sentiment score is below a threshold."
+          ],
+          "answer": 1,
+          "why": "Frustration alone isn't an escalation trigger when the agent can solve the problem. Escalate when the customer asks for a human, when policy is silent, or when the agent can't make progress. Sentiment is a poor proxy for complexity."
+        },
+        {
+          "q": "After 40 turns, a summarized history says \"customer wants a refund soon\". The customer originally said \"$612.40 by 12 December\". What design prevents this loss?",
+          "options": [
+            "Keep a case facts block with exact amounts, dates, and order IDs at the top of every request, outside the summarized history.",
+            "Summarize more often.",
+            "Raise `max_tokens`.",
+            "Ask the customer to repeat the details."
+          ],
+          "answer": 0,
+          "why": "Transactional facts belong in a structured block that summarization never rewrites. More summarization loses more detail, `max_tokens` limits output rather than memory, and making the customer repeat details is the failure you're preventing."
+        }
+      ],
+      "deliverable": "A tested tool gate with policy hooks and normalization, a structured handoff format, and three escalation rules with examples for Northwind's prompt."
+    },
+    {
+      "id": "w2d6",
+      "day_number": 13,
+      "title": "Scenario drill: customer support resolution agent",
+      "type": "scenario",
+      "hours": 6,
+      "exam_tasks": [
+        "1.1",
+        "1.4",
+        "1.5",
+        "2.1",
+        "2.2",
+        "5.1",
+        "5.2"
+      ],
+      "story": {
+        "customer": "Northwind Outfitters (fictional)",
+        "situation": "On Monday, support director Priya Raman and head of risk Grace Mbeki decide whether the support agent goes to a 10% traffic pilot. Priya wants 80% first-contact resolution (FCR) on the pilot mix; Grace wants zero refunds without verification and zero refunds over $500 without a human.",
+        "ask": "Assemble the week's tools, loop, gate, and escalation into one agent, run it against ten scripted conversations, and bring a readout both stakeholders can trust."
+      },
+      "goals": [
+        "By the end of the day you can combine tools, the agent loop, and a policy gate into one support agent.",
+        "You can return gate blocks and backend failures as `is_error` results with rules and retry hints.",
+        "You can decide a conversation's outcome from structured state, not the model's wording.",
+        "You can report FCR, escalation accuracy, outcome accuracy, and policy violations together, and explain each."
+      ],
+      "learn": [
+        {
+          "title": "Demystifying evals for AI agents",
+          "url": "https://www.anthropic.com/research/demystifying-evals-for-ai-agents",
+          "source": "Anthropic Engineering",
+          "minutes": 30,
+          "why": "How to grade agent outcomes and transcripts rather than single replies."
+        },
+        {
+          "title": "Define success criteria and build evaluations",
+          "url": "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+          "source": "Claude Docs",
+          "minutes": 25,
+          "why": "Turning Priya's and Grace's goals into measurable criteria."
+        },
+        {
+          "title": "Customer support agent",
+          "url": "https://platform.claude.com/docs/en/about-claude/use-case-guides/customer-support-chat",
+          "source": "Claude Docs",
+          "minutes": 20,
+          "why": "Revisit the evaluation and escalation sections with your agent in mind."
+        },
+        {
+          "title": "Claude Certified Architect – Foundations exam guide (Scenario 1)",
+          "url": "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf",
+          "source": "Exam guide",
+          "minutes": 15,
+          "why": "The exam's customer support scenario, which this drill mirrors."
+        }
+      ],
+      "steps": [
+        "Read `labs/w2d6_support_agent/support_sim.py` without editing it, and list what each of the ten cases tests.",
+        "Read the exam guide's customer support scenario and map each case to a task statement.",
+        "Implement `policy_check()`, with verification before the amount limit.",
+        "Implement `execute()` so every path returns a `tool_result` and none raises.",
+        "Implement `classify_outcome()` and `run_conversation()`.",
+        "Implement `evaluate()` and run `python3 fde.py test w2d6` until every test passes.",
+        "Write the Monday readout: per-case table, four metrics, and what 60% FCR on this hard set does and doesn't predict for the pilot."
+      ],
+      "lab": {
+        "id": "w2d6",
+        "path": "labs/w2d6_support_agent",
+        "command": "python3 fde.py test w2d6",
+        "summary": "You assemble a full support agent with four tools and a policy gate, and evaluate it on ten scripted conversations."
+      },
+      "solution": {
+        "summary": "The day w2d1 loop gains a system prompt, four tools, and an executor that applies the policy gate. Outcomes come from structured state, and the eval reports four metrics, with violations counted by the backend itself.",
+        "walkthrough": [
+          "`policy_check()` blocks unverified refunds first, then refunds over $500.",
+          "`execute()` returns error results for unknown tools, blocks, and exceptions, with `retryable` true only for timeouts.",
+          "Only a verified `get_customer` result sets `verified_customer_id`.",
+          "`run_conversation()` sends all four tools on every request and returns one user message per tool turn.",
+          "`classify_outcome()` returns `escalated` on any escalation, `resolved` only for a verified customer with real work done, and `unresolved` otherwise.",
+          "`evaluate()` uses a fresh backend per case and sums the backend's own violation records."
+        ],
+        "pitfalls": [
+          "Reporting FCR alone: an agent that never escalates looks good and fails the risk review.",
+          "Classifying outcomes from the final text: \"I've processed your refund\" isn't proof that one happened.",
+          "Reusing one backend across cases: refunds leak between cases and corrupt the violation count.",
+          "Checking the limit before verification: an unverified customer reaches a human as if confirmed."
+        ],
+        "fde_takeaway": "Pilot decisions depend on metrics each stakeholder trusts, so report resolution, escalation quality, and policy violations side by side."
+      },
+      "quiz": [
+        {
+          "q": "Your eval shows 90% FCR but 0% escalation accuracy on cases that should escalate. What's the right conclusion?",
+          "options": [
+            "The agent is ready; FCR is above the 80% target.",
+            "The agent resolves cases it should hand to a human, so it isn't ready.",
+            "The eval set is wrong, because escalations lower FCR.",
+            "Raise the refund limit so fewer cases need escalation."
+          ],
+          "answer": 1,
+          "why": "High FCR with failed escalations means the agent oversteps policy. The eval set is measuring exactly what matters, and changing the limit changes the business rule, not the agent's judgment."
+        },
+        {
+          "q": "A customer's first message is \"I want to talk to a human. My order is NW-100270.\" What should the agent do?",
+          "options": [
+            "Escalate at once with what it knows.",
+            "Try to resolve the issue, and escalate only if that fails.",
+            "Look up the order first, so the human has context.",
+            "Ask why they want a human."
+          ],
+          "answer": 0,
+          "why": "An explicit request for a human is honored immediately. Investigating or trying to resolve first ignores the request, and questioning the customer adds friction."
+        },
+        {
+          "q": "`get_customer(\"Sam Patel\")` returns two matching accounts. What should the agent do?",
+          "options": [
+            "Pick the account with the most recent order.",
+            "Refund on both accounts to be safe.",
+            "Escalate to a human.",
+            "Ask the customer for the email address on the account."
+          ],
+          "answer": 3,
+          "why": "Multiple matches call for another identifier, not a heuristic guess. Escalation isn't needed for a question the customer can answer, and acting on both accounts is a policy violation."
+        },
+        {
+          "q": "Why does `classify_outcome()` read structured state instead of the model's final message?",
+          "options": [
+            "Reading text is slower.",
+            "The final message is always empty.",
+            "The final message can claim actions that never happened; state records what the tools actually did.",
+            "The API doesn't return text on `end_turn`."
+          ],
+          "answer": 2,
+          "why": "The model's wording isn't evidence. Tool results recorded in state are. Speed isn't the concern, and `end_turn` responses do contain text."
+        },
+        {
+          "q": "The `lookup_timeout` case passes only because the agent retried. What made that retry the right call?",
+          "options": [
+            "The model always retries every error.",
+            "The error result said `retryable: true` because the failure was a timeout.",
+            "The loop retries every tool automatically.",
+            "The system prompt says to retry three times."
+          ],
+          "answer": 1,
+          "why": "Structured retry metadata lets the model distinguish a transient failure from a permanent one. Retrying every error wastes turns on permission or not-found errors, and blind automatic retries hide failures."
+        }
+      ],
+      "deliverable": "A support agent that passes all ten scripted conversations with zero policy violations, and a pilot readout for Northwind's support director and head of risk."
+    },
+    {
+      "id": "w2d7",
+      "day_number": 14,
+      "title": "Review: tools, agents, MCP, and context",
+      "type": "review",
+      "hours": 4,
+      "exam_tasks": [
+        "1.1",
+        "1.2",
+        "1.3",
+        "1.4",
+        "1.5",
+        "1.6",
+        "1.7",
+        "2.1",
+        "2.2",
+        "2.3",
+        "2.4",
+        "5.1",
+        "5.2",
+        "5.3",
+        "5.4",
+        "5.6"
+      ],
+      "story": {
+        "customer": "Northwind Outfitters (fictional)",
+        "situation": "The pilot is approved for 10% of traffic. Priya Raman asks what happens when a returns conversation runs for 60 turns and the context fills with order records, and Marcus Bell asks how the design holds up when the returns assistant joins.",
+        "ask": "Consolidate the week, learn the context management tools for long sessions, and pass a 12-question review covering exam domains 1, 2, and 5."
+      },
+      "goals": [
+        "By the end of the day you can explain context engineering: what to keep, trim, summarize, or move outside the window.",
+        "You can choose between compaction, context editing, and a case facts block for long conversations.",
+        "You can answer scenario questions across domains 1, 2, and 5 and explain why each wrong option is wrong.",
+        "You can score yourself on this week's two scenarios with their rubrics."
+      ],
+      "learn": [
+        {
+          "title": "Effective context engineering for AI agents",
+          "url": "https://www.anthropic.com/research/effective-context-engineering-for-ai-agents",
+          "source": "Anthropic Engineering",
+          "minutes": 40,
+          "why": "Context as a finite budget, and the techniques for spending it well."
+        },
+        {
+          "title": "Compaction",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/compaction",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "How the API summarizes older turns when long conversations approach the limit."
+        },
+        {
+          "title": "Context editing",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/context-editing",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "How to clear stale tool results automatically instead of summarizing everything."
+        },
+        {
+          "title": "Memory tool",
+          "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool",
+          "source": "Claude Docs",
+          "minutes": 15,
+          "why": "Persisting facts outside the context window across sessions."
+        },
+        {
+          "title": "Claude Certified Architect – Foundations exam guide (Domains 1, 2, and 5)",
+          "url": "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf",
+          "source": "Exam guide",
+          "minutes": 45,
+          "why": "Re-read every task statement in the three domains and mark any you can't explain."
+        }
+      ],
+      "steps": [
+        "Read \"Effective context engineering for AI agents\" and list four techniques it recommends.",
+        "Read the compaction and context editing pages, and write one sentence on when you'd use each at Northwind.",
+        "Re-read the exam guide's Domains 1, 2, and 5, marking task statements you can't explain from memory.",
+        "Answer the 12 review questions without notes, then read every explanation, including for questions you got right.",
+        "Attempt both week 2 scenarios and score yourself with their rubrics.",
+        "Rerun `python3 fde.py test w2d1` through `w2d6` to confirm every lab still passes.",
+        "Rest. Week 3 moves to Claude Code, skills, and pilot delivery."
+      ],
+      "solution": {
+        "summary": "The week's ideas reduce to four habits: design tools and errors the model can reason about, pick the simplest architecture the task allows, enforce in code what must never fail, and treat context as a budget you manage on purpose.",
+        "walkthrough": [
+          "Tools: descriptions drive selection, strict schemas drive valid input, and `is_error` results drive recovery.",
+          "Loop: `stop_reason` decides termination, and all parallel results return in one user message.",
+          "MCP: protocol errors for bad requests, `isError` results with categories for tool failures, and resources for catalogs.",
+          "Architecture: workflows for predictable steps, coordinators with explicit context for open-ended research.",
+          "Reliability: gates and hooks for rules, structured handoffs for humans, and case facts outside summarized history.",
+          "Context: trim tool output to the fields you need, clear stale results with context editing, and compact only what can be summarized safely."
+        ],
+        "pitfalls": [
+          "Studying only the patterns you implemented: the exam also asks about session resumption and forking (Task 1.7).",
+          "Memorizing answers without the reasoning: exam distractors are often good practices applied in the wrong situation.",
+          "Treating compaction as a replacement for a case facts block: summaries lose exact numbers."
+        ],
+        "fde_takeaway": "Long-running customer deployments fail on context before they fail on intelligence, so plan what stays in the window from day one."
+      },
+      "quiz": [
+        {
+          "q": "Each `lookup_order` result has 42 fields, but the returns workflow needs five. After 20 lookups, quality drops. What's the best fix?",
+          "options": [
+            "Switch to a model with a larger context window.",
+            "Ask the model to ignore irrelevant fields.",
+            "Trim each result to the five relevant fields in a post-tool hook before it enters the context.",
+            "Summarize the whole conversation every five turns."
+          ],
+          "answer": 2,
+          "why": "Trimming at the source keeps the context focused and cheap. A bigger window delays the problem, instructions don't remove tokens, and frequent summarization loses detail."
+        },
+        {
+          "q": "Your agent loop ends whenever the response has no text block. What's wrong?",
+          "options": [
+            "Nothing; no text means the model is done.",
+            "Termination should follow `stop_reason`: continue on `tool_use`, stop on `end_turn`.",
+            "The loop should end when the text contains \"done\".",
+            "The loop should run a fixed five iterations."
+          ],
+          "answer": 1,
+          "why": "Text presence isn't a protocol signal; a final answer can be empty and a tool request can include text. Keyword checks and fixed caps are the anti-patterns the exam names."
+        },
+        {
+          "q": "A synthesis subagent has web search and starts searching instead of synthesizing. What should you change?",
+          "options": [
+            "Restrict its tools to its role, with at most a narrow `verify_fact` tool for quick checks.",
+            "Give it more tools so it can choose better.",
+            "Tell it in the prompt not to search.",
+            "Merge it with the search subagent."
+          ],
+          "answer": 0,
+          "why": "Scoped tool access prevents cross-role misuse. More tools degrade selection, prompt bans are probabilistic, and merging roles removes the isolation that made the design work."
+        },
+        {
+          "q": "An MCP tool returns `{\"orders\": []}` both when an account has no orders and when the database times out. What's the impact?",
+          "options": [
+            "None; both cases mean no data.",
+            "The MCP client rejects the response.",
+            "The agent retries too often.",
+            "The agent can't tell an outage from a real empty result, so it may tell customers they have no orders."
+          ],
+          "answer": 3,
+          "why": "Access failures and valid empty results need different handling. Conflating them makes the agent give confidently wrong answers. It doesn't cause extra retries, because nothing signals failure, and the client accepts the response."
+        },
+        {
+          "q": "A long support conversation approaches the context limit. Which approach keeps the refund amount and deadline exact?",
+          "options": [
+            "Compaction alone.",
+            "Deleting the oldest half of the messages.",
+            "Compaction or context editing for older turns, plus a case facts block that's never summarized.",
+            "Raising `max_tokens`."
+          ],
+          "answer": 2,
+          "why": "Compaction and context editing manage volume, and the case facts block protects exact values. Compaction alone can blur numbers, blind deletion loses facts, and `max_tokens` limits output, not context."
+        },
+        {
+          "q": "A coordinator always runs all five subagents, even for \"What's our return window?\" What's the better design?",
+          "options": [
+            "Keep it; consistency matters more than cost.",
+            "Have the coordinator assess the query and invoke only the subagents it needs.",
+            "Remove the coordinator and call subagents directly.",
+            "Cap each subagent at one tool call."
+          ],
+          "answer": 1,
+          "why": "Coordinators should select subagents based on query complexity. Always running the full pipeline wastes time and money, removing the coordinator loses control and observability, and tool caps don't address unnecessary invocations."
+        },
+        {
+          "q": "Your team resumes yesterday's Claude Code investigation session, but several files changed overnight. What's the most reliable approach?",
+          "options": [
+            "Resume and tell the agent exactly which files changed so it re-analyzes them, or start fresh with a structured summary if most results are stale.",
+            "Resume and trust the earlier analysis.",
+            "Always start a blank session with no summary.",
+            "Fork the session and compare both branches."
+          ],
+          "answer": 0,
+          "why": "Stale tool results mislead the agent, so either point it at the changes or restart with an injected summary. Trusting stale results is the failure mode, a blank start throws away valid work, and forking explores alternatives rather than refreshing state."
+        },
+        {
+          "q": "Which situation calls for escalation to a human?",
+          "options": [
+            "The customer uses capital letters.",
+            "The model's self-reported confidence is 0.62.",
+            "The order lookup returns a valid result.",
+            "The customer asks to match a competitor's price, and policy only covers price drops on Northwind's own site."
+          ],
+          "answer": 3,
+          "why": "A policy gap is a real escalation trigger. Tone isn't, a successful lookup isn't, and self-reported confidence is a poor proxy for case complexity."
+        },
+        {
+          "q": "Two tools are named `analyze_content` and `analyze_document`, with near-identical descriptions. The agent misroutes web results. What's the best fix?",
+          "options": [
+            "Delete one tool.",
+            "Add \"choose carefully\" to the system prompt.",
+            "Rename `analyze_content` to something purpose-specific, such as `extract_web_results`, and rewrite both descriptions to state inputs, outputs, and when to use each.",
+            "Force `tool_choice` to `analyze_document`."
+          ],
+          "answer": 2,
+          "why": "Distinct names and descriptions remove the overlap at its source. Deleting a tool loses a capability, vague prompt advice doesn't help selection, and forcing one tool breaks the other use case."
+        },
+        {
+          "q": "A subagent's search times out once. What should it do before reporting to the coordinator?",
+          "options": [
+            "Report the failure immediately.",
+            "Retry locally, and if it still fails, report the failure type, the query, and any partial results.",
+            "Return an empty success.",
+            "Stop the whole workflow."
+          ],
+          "answer": 1,
+          "why": "Local recovery handles transient failures, and structured propagation gives the coordinator what it needs to decide. Immediate escalation overloads the coordinator, empty success hides the failure, and stopping everything wastes completed work."
+        },
+        {
+          "q": "A refund rule must hold in 100% of cases. Which mechanism do you choose?",
+          "options": [
+            "A pre-tool hook or prerequisite gate in code.",
+            "Few-shot examples that show the rule.",
+            "A clearly worded system prompt instruction.",
+            "A post-conversation audit by the model."
+          ],
+          "answer": 0,
+          "why": "Only code gives deterministic compliance. Prompts and examples are probabilistic, and an audit after the fact catches violations once the money is gone."
+        },
+        {
+          "q": "A synthesis agent with a small context budget receives verbose reasoning chains from four subagents and misses key findings. What should you change upstream?",
+          "options": [
+            "Ask the synthesis agent to read more carefully.",
+            "Run synthesis twice and merge.",
+            "Give the synthesis agent web search.",
+            "Have subagents return structured key facts, citations, and relevance scores instead of verbose reasoning."
+          ],
+          "answer": 3,
+          "why": "Upstream agents should return compact, structured output when downstream context is limited. Instructions don't create budget, web search adds noise, and running twice doubles cost without fixing the input."
+        }
+      ],
+      "deliverable": "A completed 12-question review with notes on every miss, self-scored rubrics for both week 2 scenarios, and a one-paragraph context management plan for Northwind's long returns conversations."
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "s2-1",
+      "title": "Autonomous agent or workflow for Northwind returns",
+      "customer": "Northwind Outfitters (fictional)",
+      "difficulty": "core",
+      "brief": "Our VP of customer experience wants a fully autonomous agent that handles every returns ticket end to end, with access to all 14 internal tools, including refunds, store credit, and inventory adjustments. Returns are 38% of our 9,000 weekly tickets. Most follow the same path: verify the customer, check the order, check the 60-day window, and issue a label or refund. Last year a duplicate-refund bug cost us $18,000, and our head of risk wants to know exactly what the system can and can't do before anything ships.",
+      "constraints": [
+        "Refunds over $500 need a human supervisor; no exceptions.",
+        "Identity must be verified before any account action.",
+        "The pilot must show a measurable improvement within six weeks.",
+        "Support tooling budget is capped at $0.15 per resolved ticket."
+      ],
+      "your_task": [
+        "Recommend an architecture for returns tickets and justify it against the autonomous-agent proposal.",
+        "Name which tools each component gets, and which of the 14 it doesn't.",
+        "Describe how the $500 rule and the verification rule are enforced.",
+        "Define the evaluation and the metrics you'd report at the six-week review."
+      ],
+      "rubric": [
+        {
+          "criterion": "Recommends a routed workflow (or a narrowly scoped agent) for the predictable returns path, with an agent or human only for exceptions, and explains why.",
+          "points": 3
+        },
+        {
+          "criterion": "Scopes tools to 4-5 per component and explains how too many tools degrade selection.",
+          "points": 2
+        },
+        {
+          "criterion": "Enforces verification and the $500 limit in code (gates or hooks), not only in the prompt.",
+          "points": 3
+        },
+        {
+          "criterion": "Defines an eval with FCR, escalation accuracy, and policy violations, built from real ticket samples.",
+          "points": 2
+        },
+        {
+          "criterion": "Checks cost per resolved ticket against the $0.15 budget, including model choice for routing.",
+          "points": 2
+        },
+        {
+          "criterion": "Communicates the recommendation to the VP in terms of risk and outcomes, not technology.",
+          "points": 1
+        }
+      ],
+      "model_answer": [
+        "Sample 200 recent returns tickets and label the path each one took; confirm what share follows the standard path.",
+        "Route each ticket with a fast-model classifier: standard return, damaged item, policy exception, or other.",
+        "Handle the standard path as a prompt chain with code gates: verify identity, look up the order, check the window, then issue a label or a refund within the limit.",
+        "Give the exception path a scoped agent with `get_customer`, `lookup_order`, `process_refund`, and `escalate_to_human` only, behind the same gate.",
+        "Enforce verification and the $500 limit with a pre-tool gate that redirects to escalation, and add idempotency keys on refunds to prevent duplicates.",
+        "Build an eval from the labeled sample, and report FCR, escalation accuracy, policy violations, and cost per resolved ticket.",
+        "Present to the VP: the autonomous version adds risk and cost for the 70% of tickets that are predictable, and the proposed design reaches the goal with controls risk can approve."
+      ],
+      "red_flags": [
+        "Gives one agent all 14 tools.",
+        "Relies on the system prompt to enforce the $500 rule or verification.",
+        "Proposes no evaluation, or reports only FCR.",
+        "Dismisses the VP's goal instead of showing how the design meets it.",
+        "Ignores the duplicate-refund history."
+      ]
+    },
+    {
+      "id": "s2-2",
+      "title": "MCP integration with a legacy order system",
+      "customer": "Northwind Outfitters (fictional)",
+      "difficulty": "stretch",
+      "brief": "Our order system is 15 years old. Its API returns HTTP 200 with `{\"result\": null}` for both \"order not found\" and \"database timeout\", returns HTTP 500 with an HTML page when a corporate account is accessed without B2B rights, and uses numeric status codes and Unix timestamps. We want one MCP server that the support agent, Claude Code, and the new returns assistant all use. Last month an agent told 300 customers they had no orders during a 40-minute database outage.",
+      "constraints": [
+        "The legacy API can't be changed this year.",
+        "Credentials can't be committed to any repository.",
+        "The server must work over stdio for Claude Code and over streamable HTTP for the hosted agents.",
+        "Corporate (B2B) orders must never be shown to consumer support agents."
+      ],
+      "your_task": [
+        "Design the MCP server's tool and resource surface.",
+        "Define how each legacy response maps to an MCP result or error, including categories and retryability.",
+        "Explain how you distinguish \"not found\" from \"timeout\" when the legacy API doesn't.",
+        "Describe configuration for Claude Code and the hosted agents."
+      ],
+      "rubric": [
+        {
+          "criterion": "Maps failures to `isError` results with `errorCategory` and `isRetryable`, and keeps protocol errors for malformed requests.",
+          "points": 3
+        },
+        {
+          "criterion": "Distinguishes access failures from valid empty results with an independent signal (health check, latency, or a secondary query).",
+          "points": 3
+        },
+        {
+          "criterion": "Normalizes status codes and timestamps in the server so every client sees one format.",
+          "points": 2
+        },
+        {
+          "criterion": "Treats corporate orders as a `permission` error with a customer-safe message, enforced in the server.",
+          "points": 2
+        },
+        {
+          "criterion": "Uses project-scoped `.mcp.json` with environment variable expansion and appropriate transports.",
+          "points": 1
+        },
+        {
+          "criterion": "Exposes catalogs such as the status glossary and return policy as resources.",
+          "points": 1
+        }
+      ],
+      "model_answer": [
+        "Expose purpose-specific tools (`lookup_order`, `search_orders`, `cancel_order`) with descriptions that state inputs, outputs, and when to use each.",
+        "Wrap every legacy call with a timeout and a lightweight health check; when `result` is null, run the health check before deciding between not found and transient.",
+        "Map not found to a `validation` error (non-retryable), timeouts and health-check failures to `transient` (retryable), the B2B HTML 500 to `permission`, and policy refusals to `business` with a `customerMessage`.",
+        "Return empty searches as `isError: false` with an empty list, and only after the health check passes.",
+        "Normalize numeric statuses to names and Unix timestamps to UTC ISO 8601 inside the server.",
+        "Publish the return policy and status glossary as resources.",
+        "Commit a project-scoped `.mcp.json` that reads tokens from environment variables; run stdio locally and streamable HTTP for hosted agents.",
+        "Add a regression case for the outage incident: with the database down, the agent must say it can't check orders right now, not that there are none."
+      ],
+      "red_flags": [
+        "Passes legacy responses through unchanged.",
+        "Returns \"Operation failed\" for every error.",
+        "Treats a null result as an empty success without checking backend health.",
+        "Puts tokens in `.mcp.json` or the code.",
+        "Relies on the agent's prompt to hide corporate orders."
+      ]
+    }
+  ],
+  "exam_questions": [
+    {
+      "domain": 1,
+      "task": "1.1",
+      "scenario": "Customer Support Resolution Agent",
+      "q": "Your support agent sometimes stops after saying \"Let me check that order for you\" without checking. The loop ends when the response contains any text. What change fixes this?",
+      "options": [
+        "Run exactly three iterations every time.",
+        "End the loop only when the text contains a final-answer phrase.",
+        "Continue the loop while `stop_reason` is `tool_use`, and end it on `end_turn`.",
+        "Remove all text from assistant responses."
+      ],
+      "answer": 2,
+      "why": "`stop_reason` is the protocol's termination signal. Phrase matching is the natural-language anti-pattern, a fixed iteration count cuts off legitimate work, and assistant text is normal and useful."
+    },
+    {
+      "domain": 1,
+      "task": "1.4",
+      "scenario": "Customer Support Resolution Agent",
+      "q": "Compliance requires identity verification before any refund. Prompt instructions fail in 0.5% of test runs. What should you implement?",
+      "options": [
+        "More emphatic wording in the system prompt.",
+        "A programmatic prerequisite that blocks `process_refund` until `get_customer` returns a verified customer ID.",
+        "A few-shot example that shows verification before refunds.",
+        "A nightly report of unverified refunds."
+      ],
+      "answer": 1,
+      "why": "When compliance must be deterministic, enforce it in code. Prompt wording and examples reduce but don't remove failures, and a nightly report detects violations after the money has moved."
+    },
+    {
+      "domain": 1,
+      "task": "1.5",
+      "scenario": "Customer Support Resolution Agent",
+      "q": "Three MCP tools return dates as Unix epochs, ISO 8601 with offsets, and `MM/DD/YYYY`. The agent miscompares return windows. What's the most reliable fix?",
+      "options": [
+        "Add a post-tool hook that normalizes every date to UTC ISO 8601 before the model sees it.",
+        "Explain all three formats in the system prompt.",
+        "Ask the model to convert dates before comparing.",
+        "Switch to a larger model."
+      ],
+      "answer": 0,
+      "why": "A post-tool hook gives every result one format deterministically. Prompt explanations and self-conversion are probabilistic, and a larger model still has to do conversions it shouldn't need to."
+    },
+    {
+      "domain": 1,
+      "task": "1.2",
+      "scenario": "Multi-Agent Research System",
+      "q": "A coordinator for \"the impact of right-to-repair laws on outdoor retail\" assigns three subagents: EU law, US law, and \"right-to-repair laws\". The report repeats legal content and misses retail impact. What's the root cause?",
+      "options": [
+        "The subagents use a fast model.",
+        "The subagents lack web search.",
+        "The synthesis step is too short.",
+        "The coordinator's decomposition overlaps on law and leaves retail impact unassigned."
+      ],
+      "answer": 3,
+      "why": "Decomposition determines coverage. Overlapping subtopics duplicate work and missing subtopics produce gaps. Model speed, synthesis length, and tools don't fix a plan that never assigned the topic."
+    },
+    {
+      "domain": 1,
+      "task": "1.3",
+      "scenario": "Multi-Agent Research System",
+      "q": "The synthesis subagent's report has no citations, although the search subagents returned sources. The coordinator's synthesis prompt says \"Synthesize the findings so far.\" What's the fix?",
+      "options": [
+        "Tell the synthesis subagent to search for sources itself.",
+        "Give the synthesis subagent access to the coordinator's memory.",
+        "Pass the complete structured findings, with source URLs and locations, in the synthesis prompt.",
+        "Ask for citations in the final report template."
+      ],
+      "answer": 2,
+      "why": "Subagents don't inherit context; they know only what the prompt contains. Searching again duplicates work, shared memory doesn't exist by default, and a template can't cite sources the agent never received."
+    },
+    {
+      "domain": 1,
+      "task": "1.6",
+      "scenario": "Customer Support Resolution Agent",
+      "q": "Northwind's damaged-item tickets always need the same steps: verify, look up the order, check photos, and offer a replacement or refund. A teammate proposes a dynamic planner agent. What do you recommend?",
+      "options": [
+        "A dynamic planner, because it adapts to any ticket.",
+        "A fixed prompt chain with gates, because the steps are known in advance.",
+        "A parallel vote across five agents.",
+        "No automation, because damaged items are complex."
+      ],
+      "answer": 1,
+      "why": "Predictable multi-step tasks suit fixed pipelines, which are cheaper and easier to test. Dynamic decomposition fits open-ended work, voting doesn't produce a multi-step resolution, and the task is well understood enough to automate."
+    },
+    {
+      "domain": 2,
+      "task": "2.1",
+      "scenario": "Customer Support Resolution Agent",
+      "q": "The agent calls `get_order_history` when customers give a single order ID, instead of `lookup_order`. Both descriptions say \"Gets order information.\" What's the best fix?",
+      "options": [
+        "Rewrite both descriptions to state inputs, outputs, and when to use each instead of the other.",
+        "Remove `get_order_history`.",
+        "Add \"prefer lookup_order\" to the system prompt.",
+        "Force `tool_choice` to `lookup_order`."
+      ],
+      "answer": 0,
+      "why": "Descriptions are the primary signal for tool selection, so removing the overlap there fixes the cause. Removing a tool loses a capability, a prompt preference is fragile, and forcing a tool breaks history requests (and returns 400 on `claude-opus-5-5`)."
+    },
+    {
+      "domain": 2,
+      "task": "2.2",
+      "scenario": "Customer Support Resolution Agent",
+      "q": "`process_refund` fails because the order is outside the 60-day window. Which response lets the agent handle it best?",
+      "options": [
+        "`isError: true` with text \"Operation failed\".",
+        "`isError: false` with a message that no refund was issued.",
+        "`isError: true` with `errorCategory: \"transient\"` and `isRetryable: true`.",
+        "`isError: true` with `errorCategory: \"business\"`, `isRetryable: false`, and a customer-friendly explanation of the window."
+      ],
+      "answer": 3,
+      "why": "A business error with a clear explanation tells the agent not to retry and what to say. A generic message hides the reason, labeling it transient causes pointless retries, and a non-error result can be read as success."
+    },
+    {
+      "domain": 2,
+      "task": "2.3",
+      "scenario": "Multi-Agent Research System",
+      "q": "Your research coordinator has 18 tools, and tool selection is unreliable. What's the best restructuring?",
+      "options": [
+        "Write longer descriptions for all 18 tools.",
+        "Remove descriptions to shorten the prompt.",
+        "Split work across subagents, each with the 4-5 tools its role needs, and route through the coordinator.",
+        "Give every subagent all 18 tools."
+      ],
+      "answer": 2,
+      "why": "Too many tools increase decision complexity; scoped tool sets per role improve selection. Longer descriptions don't reduce choices, removing descriptions removes the selection signal, and giving everyone everything spreads the problem."
+    },
+    {
+      "domain": 2,
+      "task": "2.4",
+      "scenario": "Developer Productivity with Claude",
+      "q": "Your team wants a shared Jira MCP server in Claude Code, with each engineer's token. A teammate is also testing a personal experimental server. How should you configure them?",
+      "options": [
+        "Both in project-scoped `.mcp.json` with tokens inline.",
+        "Jira in project-scoped `.mcp.json` with `${JIRA_TOKEN}` expansion; the experimental server in user scope.",
+        "Both in user scope on every machine.",
+        "Jira in user scope; the experimental server in `.mcp.json`."
+      ],
+      "answer": 1,
+      "why": "Shared team tooling belongs in project scope, with secrets in environment variables; personal experiments belong in user scope. Inline tokens leak secrets, and the other options put each server in the wrong scope."
+    },
+    {
+      "domain": 5,
+      "task": "5.3",
+      "scenario": "Multi-Agent Research System",
+      "q": "A document-analysis subagent can't open 2 of 10 PDFs because of a permissions error. What should it return to the coordinator?",
+      "options": [
+        "Findings from the 8 readable PDFs plus a structured error naming the 2 files, the failure type, and what was attempted.",
+        "An error, with no findings, so the coordinator retries everything.",
+        "Findings from the 8 PDFs, presented as complete coverage.",
+        "An empty result marked as success."
+      ],
+      "answer": 0,
+      "why": "Partial results with structured error context let the coordinator decide how to recover and let the report mark the gap. Discarding good work, hiding the gap, or reporting false success are the anti-patterns."
+    },
+    {
+      "domain": 5,
+      "task": "5.2",
+      "scenario": "Customer Support Resolution Agent",
+      "q": "A customer writes: \"Your website is a mess, but I need the return label for NW-100231.\" Policy covers returns, and the order is eligible. What should the agent do?",
+      "options": [
+        "Escalate, because the customer is unhappy.",
+        "Escalate if the model's confidence is below 0.8.",
+        "Ask the customer to rate their frustration from 1 to 10.",
+        "Acknowledge the frustration, verify the customer, and send the return label."
+      ],
+      "answer": 3,
+      "why": "The issue is within the agent's capability, so it should resolve it while acknowledging the frustration. Sentiment and self-reported confidence are unreliable escalation triggers, and a rating question adds friction."
+    }
+  ]
+}

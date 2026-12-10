@@ -1,0 +1,585 @@
+#!/usr/bin/env python3
+"""Command-line tool for the FDE learning environment.
+
+Usage:
+    python3 fde.py                      Study mode: dashboard, test watcher, and today's plan in one command.
+    python3 fde.py help                 Show this list.
+    python3 fde.py start [YYYY-MM-DD]   Set your program start date (default: today).
+    python3 fde.py today                Show today's story, goals, readings, and steps.
+    python3 fde.py day <id>             Show any day, for example: python3 fde.py day w2d3
+    python3 fde.py test <id>            Run one lab's tests and record the result.
+    python3 fde.py status               Run every lab, record results, and compare with the calendar.
+    python3 fde.py watch [id]           Rerun a lab's tests each time you save a file in it.
+    python3 fde.py serve [port]         Serve the dashboard at http://localhost:8021.
+    python3 fde.py verify               Check that every reference solution passes (environment self-test).
+    python3 fde.py log "note"           Add a dated note to progress/journal.md.
+
+Standard library only. Python 3.9 or later.
+"""
+
+import datetime
+import glob
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+LABS_DIR = os.path.join(ROOT, "labs")
+CURRICULUM_DIR = os.path.join(ROOT, "curriculum")
+PROGRESS_DIR = os.path.join(ROOT, "progress")
+PROGRESS_FILE = os.path.join(PROGRESS_DIR, "progress.json")
+JOURNAL_FILE = os.path.join(PROGRESS_DIR, "journal.md")
+TOTAL_DAYS = 21
+
+USE_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+
+
+def color(text, code):
+    if not USE_COLOR:
+        return text
+    return "\033[%sm%s\033[0m" % (code, text)
+
+
+def green(t):
+    return color(t, "32")
+
+
+def yellow(t):
+    return color(t, "33")
+
+
+def red(t):
+    return color(t, "31")
+
+
+def bold(t):
+    return color(t, "1")
+
+
+def dim(t):
+    return color(t, "2")
+
+
+# ---------------------------------------------------------------------------
+# Data loading
+
+
+def now_iso():
+    return datetime.datetime.now().replace(microsecond=0).isoformat()
+
+
+def load_progress():
+    if os.path.exists(PROGRESS_FILE):
+        with open(PROGRESS_FILE) as f:
+            return json.load(f)
+    return {"start_date": None, "labs": {}, "history": []}
+
+
+def save_progress(progress):
+    os.makedirs(PROGRESS_DIR, exist_ok=True)
+    progress["updated"] = now_iso()
+    progress["history"] = progress.get("history", [])[-1000:]
+    tmp = PROGRESS_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(progress, f, indent=2)
+    os.replace(tmp, PROGRESS_FILE)
+
+
+def discover_labs():
+    """Returns {lab_id: folder_path} for every lab folder, sorted by program day."""
+    labs = {}
+    for path in glob.glob(os.path.join(LABS_DIR, "w*d*_*")):
+        if os.path.isdir(path) and os.path.exists(os.path.join(path, "test_lab.py")):
+            lab_id = os.path.basename(path).split("_", 1)[0]
+            labs[lab_id] = path
+    return dict(sorted(labs.items(), key=lambda kv: day_number(kv[0])))
+
+
+def day_number(day_id):
+    """Converts w2d3 to program day 10."""
+    try:
+        week, day = day_id[1:].split("d")
+        return (int(week) - 1) * 7 + int(day)
+    except ValueError:
+        return 999
+
+
+def load_days():
+    """Returns {day_id: day_dict} from every week file that exists."""
+    days = {}
+    for n in (1, 2, 3):
+        path = os.path.join(CURRICULUM_DIR, "week%d.json" % n)
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path) as f:
+                week = json.load(f)
+        except ValueError as exc:
+            print(red("Can't read %s: %s" % (path, exc)))
+            continue
+        for d in week.get("days", []):
+            days[d["id"]] = d
+    return days
+
+
+def program_day(progress, today=None):
+    start = progress.get("start_date")
+    if not start:
+        return None
+    today = today or datetime.date.today()
+    delta = (today - datetime.date.fromisoformat(start)).days + 1
+    return delta
+
+
+# ---------------------------------------------------------------------------
+# Running tests
+
+
+def run_lab(lab_id, path, verbose=False, target=None):
+    """Runs one lab's tests and returns a result dict."""
+    env = dict(os.environ)
+    # Progress always measures your exercise.py unless a caller asks otherwise.
+    env["FDE_TARGET"] = target or "exercise"
+    fd, xml_path = tempfile.mkstemp(suffix=".xml")
+    os.close(fd)
+    cmd = [sys.executable, "-m", "pytest", path, "--junitxml", xml_path, "-p", "no:cacheprovider"]
+    cmd += ["-v"] if verbose else ["-q", "--no-header", "--tb=line"]
+    started = time.time()
+    proc = subprocess.run(cmd, cwd=ROOT, env=env,
+                          stdout=None if verbose else subprocess.PIPE,
+                          stderr=None if verbose else subprocess.STDOUT)
+    result = {"passed": 0, "failed": 0, "skipped": 0, "total": 0,
+              "seconds": round(time.time() - started, 2), "failures": []}
+    try:
+        tree = ET.parse(xml_path)
+        for case in tree.iter("testcase"):
+            name = case.get("name")
+            if case.find("skipped") is not None:
+                result["skipped"] += 1
+                continue
+            problem = case.find("failure")
+            if problem is None:
+                problem = case.find("error")
+            if problem is not None:
+                result["failed"] += 1
+                message = (problem.get("message") or "").strip().splitlines()
+                result["failures"].append({"test": name, "message": message[0][:200] if message else ""})
+            else:
+                result["passed"] += 1
+    except (ET.ParseError, OSError):
+        # Pytest couldn't even collect (for example, a syntax error in exercise.py).
+        out = proc.stdout.decode("utf-8", "replace") if proc.stdout else ""
+        result["failures"].append({"test": "collection", "message": out.strip().splitlines()[-1][:200] if out.strip() else "collection error"})
+        result["failed"] = 1
+    finally:
+        if os.path.exists(xml_path):
+            os.remove(xml_path)
+    result["total"] = result["passed"] + result["failed"]
+    if result["total"] and result["passed"] == result["total"]:
+        result["status"] = "passed"
+    elif result["passed"] > 0:
+        result["status"] = "in_progress"
+    else:
+        result["status"] = "not_started"
+    return result
+
+
+def record(progress, lab_id, result):
+    entry = progress["labs"].get(lab_id, {"runs": 0})
+    entry.update({k: result[k] for k in ("passed", "failed", "skipped", "total", "status")})
+    entry["failures"] = result["failures"][:10]
+    entry["runs"] = entry.get("runs", 0) + 1
+    entry["last_run"] = now_iso()
+    if result["status"] == "passed" and not entry.get("first_passed"):
+        entry["first_passed"] = entry["last_run"]
+    progress["labs"][lab_id] = entry
+    progress.setdefault("history", []).append(
+        {"ts": entry["last_run"], "lab": lab_id, "passed": result["passed"], "total": result["total"]})
+
+
+def status_label(status):
+    return {"passed": green("PASSED"), "in_progress": yellow("IN PROGRESS"),
+            "not_started": dim("NOT STARTED")}.get(status, status)
+
+
+def bar(passed, total, width=20):
+    if not total:
+        return " " * width
+    filled = int(round(width * passed / float(total)))
+    return "#" * filled + "-" * (width - filled)
+
+
+# ---------------------------------------------------------------------------
+# Commands
+
+
+def cmd_start(args):
+    progress = load_progress()
+    date = args[0] if args else datetime.date.today().isoformat()
+    datetime.date.fromisoformat(date)  # Validates the format.
+    progress["start_date"] = date
+    save_progress(progress)
+    end = datetime.date.fromisoformat(date) + datetime.timedelta(days=TOTAL_DAYS - 1)
+    print("Program start date set to %s. Day 21 is %s." % (bold(date), bold(end.isoformat())))
+    print("Next: run %s to see today's plan." % bold("python3 fde.py today"))
+
+
+def print_day(day, progress):
+    print()
+    print(bold("%s  Day %s: %s" % (day["id"].upper(), day.get("day_number", "?"), day["title"])))
+    print(dim("%s · about %s hours · exam tasks: %s" % (
+        day.get("type", "lab"), day.get("hours", "?"), ", ".join(day.get("exam_tasks", [])) or "none")))
+    story = day.get("story") or {}
+    if story:
+        print("\n" + bold("Story"))
+        print("  Customer: " + story.get("customer", ""))
+        print("  " + story.get("situation", ""))
+        print("  " + bold("Ask: ") + story.get("ask", ""))
+    if day.get("goals"):
+        print("\n" + bold("Goals"))
+        for g in day["goals"]:
+            print("  - " + g)
+    if day.get("learn"):
+        print("\n" + bold("Learn (in this order)"))
+        for i, ref in enumerate(day["learn"], 1):
+            print("  %d. %s [%s, %s min]" % (i, ref["title"], ref.get("source", ""), ref.get("minutes", "?")))
+            print("     " + dim(ref["url"]))
+    if day.get("steps"):
+        print("\n" + bold("Steps"))
+        for i, s in enumerate(day["steps"], 1):
+            print("  %d. %s" % (i, s))
+    lab = day.get("lab")
+    if lab:
+        entry = progress["labs"].get(lab["id"], {})
+        state = status_label(entry.get("status", "not_started"))
+        print("\n" + bold("Lab") + "  %s  %s" % (lab["path"], state))
+        print("  " + lab.get("summary", ""))
+        print("  Run: " + bold(lab["command"]))
+    if day.get("deliverable"):
+        print("\n" + bold("Deliverable: ") + day["deliverable"])
+    print("\n" + dim("Quiz, solution walkthrough, and progress: python3 fde.py serve"))
+
+
+def cmd_today(args):
+    progress = load_progress()
+    n = program_day(progress)
+    if n is None:
+        print("No start date yet. Run: python3 fde.py start")
+        return 1
+    n = max(1, min(n, TOTAL_DAYS))
+    days = load_days()
+    match = [d for d in days.values() if d.get("day_number") == n]
+    if not match:
+        print("Day %d has no curriculum entry yet." % n)
+        return 1
+    print_day(match[0], progress)
+    return 0
+
+
+def cmd_day(args):
+    if not args:
+        print("Usage: python3 fde.py day <id>   (for example: w1d3)")
+        return 2
+    days = load_days()
+    day = days.get(args[0].lower())
+    if not day:
+        print("Unknown day: %s. Known days: %s" % (args[0], ", ".join(sorted(days, key=day_number))))
+        return 2
+    print_day(day, load_progress())
+    return 0
+
+
+def resolve_lab(lab_id):
+    labs = discover_labs()
+    lab_id = lab_id.lower()
+    if lab_id not in labs:
+        print("Unknown lab: %s. Labs: %s" % (lab_id, ", ".join(labs)))
+        return None, None
+    return lab_id, labs[lab_id]
+
+
+def cmd_test(args):
+    if not args:
+        print("Usage: python3 fde.py test <id>   (for example: w1d1)")
+        return 2
+    lab_id, path = resolve_lab(args[0])
+    if not lab_id:
+        return 2
+    result = run_lab(lab_id, path, verbose=True)
+    progress = load_progress()
+    record(progress, lab_id, result)
+    save_progress(progress)
+    print()
+    print("%s  %d/%d tests passing  %s" % (bold(lab_id), result["passed"], result["total"],
+                                           status_label(result["status"])))
+    if result["status"] == "passed":
+        print(green("Lab complete. Read SOLUTION.md in the lab folder to compare approaches."))
+    return 0 if result["status"] == "passed" else 1
+
+
+def cmd_status(args):
+    progress = load_progress()
+    labs = discover_labs()
+    days = load_days()
+    print(bold("Running %d labs..." % len(labs)))
+    for lab_id, path in labs.items():
+        result = run_lab(lab_id, path)
+        record(progress, lab_id, result)
+    save_progress(progress)
+
+    print()
+    print(bold("%-6s %-4s %-38s %-22s %s" % ("Lab", "Day", "Title", "Tests", "Status")))
+    passed_labs = 0
+    for lab_id in labs:
+        entry = progress["labs"][lab_id]
+        title = days.get(lab_id, {}).get("title", os.path.basename(labs[lab_id]).split("_", 1)[1])
+        if entry["status"] == "passed":
+            passed_labs += 1
+        print("%-6s %-4d %-38s [%s] %2d/%-2d %s" % (
+            lab_id, day_number(lab_id), title[:38], bar(entry["passed"], entry["total"], 12),
+            entry["passed"], entry["total"], status_label(entry["status"])))
+
+    print()
+    print("Labs complete: %s of %d" % (bold(str(passed_labs)), len(labs)))
+    n = program_day(progress)
+    if n is None:
+        print(yellow("No start date set, so there's no schedule to compare with. Run: python3 fde.py start"))
+        return 0
+    if n < 1:
+        print("Your program starts in %d day(s)." % (1 - n))
+        return 0
+    shown = min(n, TOTAL_DAYS)
+    due = [l for l in labs if day_number(l) < n]
+    done_due = [l for l in due if progress["labs"][l]["status"] == "passed"]
+    behind = [l for l in due if progress["labs"][l]["status"] != "passed"]
+    ahead = [l for l in labs if day_number(l) >= n and progress["labs"][l]["status"] == "passed"]
+    print("Program day %s of %d (started %s)." % (bold(str(shown)), TOTAL_DAYS, progress["start_date"]))
+    if behind:
+        print(red("Behind schedule: %d lab(s) were due before today: %s" % (len(behind), ", ".join(behind))))
+        print("Catch-up tip: do the oldest lab first. Each one builds on the last.")
+    else:
+        print(green("On track: %d of %d labs due before today are complete." % (len(done_due), len(due))))
+    if ahead:
+        print(green("Ahead of schedule on: %s" % ", ".join(ahead)))
+    today = [d for d in days.values() if d.get("day_number") == shown]
+    if today:
+        print("Today: %s (%s). Run: python3 fde.py today" % (bold(today[0]["title"]), today[0]["id"]))
+    return 0
+
+
+def snapshot(path):
+    stamps = {}
+    for dirpath, dirnames, filenames in os.walk(path):
+        dirnames[:] = [d for d in dirnames if d not in ("__pycache__", ".pytest_cache")]
+        for name in filenames:
+            if name.endswith((".py", ".md", ".json", ".txt")):
+                full = os.path.join(dirpath, name)
+                try:
+                    stamps[full] = os.path.getmtime(full)
+                except OSError:
+                    pass
+    return stamps
+
+
+def cmd_watch(args):
+    labs = discover_labs()
+    if args:
+        lab_id, path = resolve_lab(args[0])
+        if not lab_id:
+            return 2
+        watched = {lab_id: path}
+    else:
+        watched = labs
+    print(bold("Watching %d lab(s). Save a file to rerun its tests. Press Ctrl+C to stop." % len(watched)))
+    stamps = dict((lab_id, snapshot(path)) for lab_id, path in watched.items())
+
+    def run_and_show(lab_id, path):
+        result = run_lab(lab_id, path)
+        progress = load_progress()
+        record(progress, lab_id, result)
+        save_progress(progress)
+        stamp = datetime.datetime.now().strftime("%H:%M:%S")
+        print("[%s] %s  [%s] %d/%d  %s" % (stamp, bold(lab_id), bar(result["passed"], result["total"]),
+                                            result["passed"], result["total"], status_label(result["status"])))
+        for failure in result["failures"][:3]:
+            print("         " + red("x ") + failure["test"] + dim("  " + failure["message"]))
+        if result["status"] == "passed":
+            print("         " + green("All tests pass. Open SOLUTION.md to compare approaches."))
+
+    if args:
+        run_and_show(*list(watched.items())[0])
+    try:
+        while True:
+            time.sleep(1)
+            for lab_id, path in watched.items():
+                current = snapshot(path)
+                if current != stamps[lab_id]:
+                    stamps[lab_id] = current
+                    run_and_show(lab_id, path)
+    except KeyboardInterrupt:
+        print("\nStopped watching.")
+    return 0
+
+
+def make_server(args):
+    """Returns (httpd, url) on the first free port, or (None, None)."""
+    import http.server
+    import socketserver
+
+    numbers = [a for a in args if a.isdigit()]
+    port = int(numbers[0]) if numbers else 8021
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            http.server.SimpleHTTPRequestHandler.__init__(self, *a, directory=ROOT, **kw)
+
+        def end_headers(self):
+            # The dashboard polls progress.json, so the browser must not cache it.
+            self.send_header("Cache-Control", "no-store")
+            http.server.SimpleHTTPRequestHandler.end_headers(self)
+
+        def log_message(self, *a):
+            pass
+
+    socketserver.TCPServer.allow_reuse_address = True
+    for candidate in range(port, port + 20):
+        try:
+            httpd = socketserver.TCPServer(("127.0.0.1", candidate), Handler)
+            return httpd, "http://localhost:%d/dashboard/" % candidate
+        except OSError:
+            print(dim("Port %d is in use; trying %d." % (candidate, candidate + 1)))
+    print(red("No free port found. Pass one: python3 fde.py serve 9000"))
+    return None, None
+
+
+def open_browser(url, args):
+    import threading
+    import webbrowser
+
+    if "--no-open" not in args:
+        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+
+
+def cmd_serve(args):
+    httpd, url = make_server(args)
+    if httpd is None:
+        return 1
+    with httpd:
+        print("Dashboard: %s" % bold(url))
+        print("Tip: run 'python3 fde.py' instead to get the dashboard and the test watcher together.")
+        print("Press Ctrl+C to stop.")
+        open_browser(url, args)
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStopped.")
+    return 0
+
+
+def cmd_study(args):
+    import threading
+
+    progress = load_progress()
+    if not progress.get("start_date"):
+        cmd_start([])
+        progress = load_progress()
+    n = max(1, min(program_day(progress) or 1, TOTAL_DAYS))
+    day = next((d for d in load_days().values() if d.get("day_number") == n), None)
+
+    httpd, url = make_server(args)
+    if httpd is None:
+        return 1
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+    print()
+    print(bold("Day %d of %d" % (n, TOTAL_DAYS)) + ("  " + day["title"] if day else ""))
+    lab = (day or {}).get("lab") or {}
+    if lab.get("path"):
+        print("Lab:        %s" % bold(os.path.join(lab["path"], "exercise.py")))
+    print("Dashboard:  %s" % bold(url))
+    print("Full plan:  python3 fde.py today")
+    print(dim("Your progress saves automatically: test results to progress/progress.json, "
+              "checklists and quiz answers in your browser."))
+    print()
+    open_browser(url, args)
+    try:
+        return cmd_watch([])
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def cmd_verify(args):
+    labs = discover_labs()
+    ok = True
+    print(bold("Checking reference solutions and exercise stubs for %d labs..." % len(labs)))
+    for lab_id, path in labs.items():
+        sol = run_lab(lab_id, path, target="solution")
+        ex = run_lab(lab_id, path, target="exercise")
+        good = sol["status"] == "passed"
+        ok = ok and good
+        print("%-6s solution %s %2d/%-2d   exercise stub %2d/%-2d" % (
+            lab_id, green("ok  ") if good else red("FAIL"), sol["passed"], sol["total"], ex["passed"], ex["total"]))
+        if not good:
+            for f in sol["failures"][:3]:
+                print("       " + red(f["test"]) + " " + f["message"])
+    for n in (1, 2, 3):
+        path = os.path.join(CURRICULUM_DIR, "week%d.json" % n)
+        try:
+            with open(path) as f:
+                json.load(f)
+            print("week%d.json  %s" % (n, green("valid")))
+        except (OSError, ValueError) as exc:
+            ok = False
+            print("week%d.json  %s %s" % (n, red("problem:"), exc))
+    print(green("Environment OK.") if ok else red("Environment has problems (see above)."))
+    return 0 if ok else 1
+
+
+def cmd_log(args):
+    if not args:
+        print('Usage: python3 fde.py log "What I learned today"')
+        return 2
+    os.makedirs(PROGRESS_DIR, exist_ok=True)
+    progress = load_progress()
+    n = program_day(progress)
+    header = "## %s" % datetime.date.today().isoformat()
+    if n:
+        header += " (program day %d)" % n
+    new_file = not os.path.exists(JOURNAL_FILE)
+    with open(JOURNAL_FILE, "a") as f:
+        if new_file:
+            f.write("# Learning journal\n\n")
+        f.write("%s\n\n- %s %s\n\n" % (header, datetime.datetime.now().strftime("%H:%M"), " ".join(args)))
+    print("Added to progress/journal.md")
+    return 0
+
+
+COMMANDS = {
+    "start": cmd_start, "today": cmd_today, "day": cmd_day, "test": cmd_test,
+    "status": cmd_status, "watch": cmd_watch, "serve": cmd_serve, "verify": cmd_verify,
+    "log": cmd_log, "study": cmd_study,
+}
+
+
+def main(argv):
+    # Prints show up immediately even when output is piped (for example, to a log).
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
+    if len(argv) < 2 or argv[1].startswith("--") or argv[1].isdigit():
+        return cmd_study(argv[1:]) or 0
+    if argv[1] in ("help", "-h"):
+        print(__doc__)
+        return 0
+    if argv[1] not in COMMANDS:
+        print(__doc__)
+        return 2
+    return COMMANDS[argv[1]](argv[2:]) or 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

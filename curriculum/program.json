@@ -1,0 +1,210 @@
+{
+  "title": "Zero to hero: Claude forward deployed engineer",
+  "subtitle": "A 21-day program that follows Anthropic Academy's Claude Forward Deployed Engineer path and prepares you for the Claude Certified exams.",
+  "duration_days": 21,
+  "hours_per_day": "5-7",
+  "how_it_works": [
+    "Each day is a customer story. You read the story, study the references in order, follow the steps, and pass the lab tests.",
+    "Days 1-5 of each week are build days. Day 6 is a scenario drill that combines the week's skills. Day 7 is review: quiz, scenario rubric, and rest.",
+    "The progress watcher runs your lab tests and compares your progress with the calendar, so you always know if you're ahead or behind.",
+    "Open each day's solution walkthrough only after you've tried the lab. The point is the struggle, not the answer."
+  ],
+  "progression_rationale": "The order follows Anthropic's own guidance and the Academy FDE path: learn what Claude can and can't do, then single API calls and prompts, then evaluation, then tools, workflows, and agents, then Claude Code, MCP, and skills, and finally pilot delivery and adoption. Anthropic's 'Building effective agents' advice is the spine: start with the simplest thing that works, measure it, and add complexity only when the evaluation shows you need it.",
+  "academy": {
+    "path_name": "Claude Forward Deployed Engineer path",
+    "path_url": "https://academy.claude.com/",
+    "note": "The FDE path lists 11 courses (about 9.5 hours). The FDE path itself lives on the Anthropic Partner Academy (anthropic.skilljar.com) and is free for Claude Partner Network members. Seven of its courses are also free for everyone on Claude Academy (academy.claude.com). Course order below is the path's own order.",
+    "courses": [
+      {
+        "n": 1,
+        "slug": "ai-capabilities-and-limitations",
+        "title": "AI Capabilities and Limitations",
+        "minutes": 60,
+        "url": "https://academy.claude.com/courses/ai-capabilities-and-limitations",
+        "week": 1,
+        "access": "public"
+      },
+      {
+        "n": 2,
+        "slug": "ai-fluency-for-builders",
+        "title": "AI Fluency for Builders",
+        "minutes": 45,
+        "url": "https://academy.claude.com/courses/ai-fluency-for-builders",
+        "week": 1,
+        "access": "public"
+      },
+      {
+        "n": 3,
+        "slug": "claude-platform-model-foundations",
+        "title": "Claude Platform and Model Foundations",
+        "minutes": 59,
+        "url": "https://anthropic.skilljar.com/",
+        "week": 1,
+        "access": "Partner Academy only: free for Claude Partner Network members, who open it from the FDE learning path"
+      },
+      {
+        "n": 4,
+        "slug": "choosing-the-right-claude-model",
+        "title": "Choosing the right Claude model",
+        "minutes": 10,
+        "url": "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+        "week": 1,
+        "access": "Claude Academy lesson; the linked docs page covers the same decision"
+      },
+      {
+        "n": 5,
+        "slug": "claude-platform-101",
+        "title": "Claude Platform 101",
+        "minutes": 90,
+        "url": "https://academy.claude.com/courses/claude-platform-101",
+        "week": 2,
+        "access": "public"
+      },
+      {
+        "n": 6,
+        "slug": "claude-code-101",
+        "title": "Claude Code 101",
+        "minutes": 60,
+        "url": "https://academy.claude.com/courses/claude-code-101",
+        "week": 3,
+        "access": "public"
+      },
+      {
+        "n": 7,
+        "slug": "claude-code-in-action",
+        "title": "Claude Code in action",
+        "minutes": 60,
+        "url": "https://academy.claude.com/courses/claude-code-in-action",
+        "week": 3,
+        "access": "public"
+      },
+      {
+        "n": 8,
+        "slug": "introduction-to-model-context-protocol",
+        "title": "Introduction to Model Context Protocol",
+        "minutes": 60,
+        "url": "https://academy.claude.com/courses/introduction-to-model-context-protocol",
+        "week": 2,
+        "access": "public"
+      },
+      {
+        "n": 9,
+        "slug": "introduction-to-agent-skills",
+        "title": "Introduction to agent skills",
+        "minutes": 30,
+        "url": "https://academy.claude.com/courses/introduction-to-agent-skills",
+        "week": 3,
+        "access": "public"
+      },
+      {
+        "n": 10,
+        "slug": "delivery-methodology",
+        "title": "Delivery Methodology",
+        "minutes": 40,
+        "url": "https://anthropic.skilljar.com/",
+        "week": 3,
+        "access": "Partner Academy only: free for Claude Partner Network members, who open it from the FDE learning path"
+      },
+      {
+        "n": 11,
+        "slug": "driving-enterprise-adoption-of-claude",
+        "title": "Driving enterprise adoption of Claude",
+        "minutes": 60,
+        "url": "https://anthropic.skilljar.com/driving-enterprise-adoption-of-claude",
+        "week": 3,
+        "access": "Partner Academy only: free for Claude Partner Network members. The public substitute is Deploying Claude Enterprise with confidence."
+      }
+    ],
+    "extra_courses": [
+      {
+        "slug": "claude-with-the-anthropic-api",
+        "title": "Building with the Claude API",
+        "url": "https://academy.claude.com/courses/building-with-the-claude-api"
+      },
+      {
+        "slug": "model-context-protocol-advanced-topics",
+        "title": "MCP: Advanced Topics",
+        "url": "https://academy.claude.com/courses/model-context-protocol-advanced-topics"
+      },
+      {
+        "slug": "introduction-to-subagents",
+        "title": "Introduction to subagents",
+        "url": "https://academy.claude.com/courses/introduction-to-subagents"
+      },
+      {
+        "slug": "claude-in-amazon-bedrock",
+        "title": "Claude in Amazon Bedrock",
+        "url": "https://academy.claude.com/courses/claude-with-amazon-bedrock"
+      },
+      {
+        "slug": "claude-with-google-vertex",
+        "title": "Claude with Google Cloud Vertex AI",
+        "url": "https://academy.claude.com/courses/claude-with-google-cloud-s-vertex-ai"
+      },
+      {
+        "slug": "deploying-claude-enterprise",
+        "title": "Deploying Claude Enterprise with confidence",
+        "url": "https://academy.claude.com/courses/deploying-claude-enterprise-with-confidence"
+      }
+    ]
+  },
+  "exam": {
+    "name": "Claude Certified Architect – Foundations (CCAR-F)",
+    "url": "https://anthropic.skilljar.com/claude-certified-architect-foundations-certification",
+    "guide_url": "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf",
+    "format": "60 scenario-based multiple-choice and multiple-response items, 4 scenarios drawn from a bank of 6, 120 minutes, passing scaled score 720 of 1,000.",
+    "note": "The Academy FDE path names Claude Certified Developer – Foundations as its recommended next step. The Architect – Foundations exam guide is public and covers the same core technologies, so this program uses its blueprint to drive practice. The certification exams are open only to people at Claude Partner Network organizations. If you aren't in the network, the program's mock exam is your readiness check.",
+    "domains": [
+      {
+        "n": 1,
+        "name": "Agentic Architecture & Orchestration",
+        "weight": 27
+      },
+      {
+        "n": 2,
+        "name": "Tool Design & MCP Integration",
+        "weight": 18
+      },
+      {
+        "n": 3,
+        "name": "Claude Code Configuration & Workflows",
+        "weight": 20
+      },
+      {
+        "n": 4,
+        "name": "Prompt Engineering & Structured Output",
+        "weight": 20
+      },
+      {
+        "n": 5,
+        "name": "Context Management & Reliability",
+        "weight": 15
+      }
+    ],
+    "scenarios": [
+      "Customer Support Resolution Agent",
+      "Code Generation with Claude Code",
+      "Multi-Agent Research System",
+      "Developer Productivity with Claude",
+      "Claude Code for Continuous Integration",
+      "Structured Data Extraction"
+    ]
+  },
+  "weeks": [
+    {
+      "week": 1,
+      "title": "Foundations: single calls, done well",
+      "file": "week1.json"
+    },
+    {
+      "week": 2,
+      "title": "Build: tools, agents, and MCP",
+      "file": "week2.json"
+    },
+    {
+      "week": 3,
+      "title": "Ship: Claude Code, skills, and pilot delivery",
+      "file": "week3.json"
+    }
+  ]
+}

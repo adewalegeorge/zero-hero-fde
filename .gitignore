@@ -1,0 +1,14 @@
+# Python caches.
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Personal progress: test results and journal notes stay on your machine.
+progress/*
+!progress/.gitkeep
+
+# Local tool state and editor files.
+.claude/
+.DS_Store
+.venv/
+.env
