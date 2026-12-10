@@ -674,6 +674,24 @@ def is_local(value, port, url=False):
         return False
 
 
+def app_version(root=None):
+    """Returns a short fingerprint of the dashboard and curriculum files. It
+    changes when any of them changes, for example after git pull, so an open
+    dashboard can tell that it's out of date."""
+    import hashlib
+
+    root = root or ROOT
+    digest = hashlib.sha1()
+    for pattern in ("dashboard/*.*", "dashboard/ui/*.*", "curriculum/*.json"):
+        for path in sorted(glob.glob(os.path.join(root, pattern))):
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            digest.update(("%s %d %d\n" % (os.path.relpath(path, root), st.st_mtime_ns, st.st_size)).encode("utf-8"))
+    return digest.hexdigest()[:12]
+
+
 def make_server(args, watching=False):
     """Returns (httpd, url) on the first free port, or (None, None).
 
@@ -733,7 +751,7 @@ def make_server(args, watching=False):
             if self.path != "/api/status":
                 http.server.SimpleHTTPRequestHandler.do_GET(self)
                 return
-            body = json.dumps({"watching": watching}).encode("utf-8")
+            body = json.dumps({"watching": watching, "version": app_version()}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
