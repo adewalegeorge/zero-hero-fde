@@ -137,6 +137,52 @@ def test_the_schedule_skips_days_you_dont_study(monkeypatch):
     assert fde.schedule(plan)[1] == (datetime.date(2026, 12, 14),) * 2
 
 
+@pytest.fixture
+def mon_wed_fri(monkeypatch):
+    """Days 1 to 3 on Monday 14, Wednesday 16, and Friday 18 December 2026."""
+    monkeypatch.setattr(fde, "load_days", fake_days)
+    plan = {"start": "2026-12-14", "hours": 6, "study_days": [False, True, False, True, False, True, False]}
+    monkeypatch.setattr(fde, "load_plan", lambda: plan)
+
+
+def on(day):
+    return datetime.date(2026, 12, day)
+
+
+def test_nothing_is_due_before_the_start_date(mon_wed_fri):
+    at = fde.plan_today(on(10))
+    assert at["on"] == [] and at["next"] == 1 and at["next_date"] == on(14)
+    n, note = fde.day_to_show({}, on(10))
+    assert n == 1 and "starts on Mon 14 Dec" in note
+
+
+def test_a_study_day_shows_its_own_day(mon_wed_fri):
+    assert fde.plan_today(on(16))["on"] == [2]
+    assert fde.day_to_show({}, on(16)) == (2, None)
+
+
+def test_a_day_off_points_to_the_next_session(mon_wed_fri):
+    assert fde.plan_today(on(15))["on"] == []
+    n, note = fde.day_to_show({}, on(15))
+    assert n == 2 and "Wed 16 Dec" in note
+
+
+def test_a_day_off_inside_a_long_day_has_no_session(monkeypatch):
+    monkeypatch.setattr(fde, "load_days", lambda: {"a": {"id": "a", "day_number": 1, "hours": 12}})
+    # Friday 18 and Monday 21 December 2026, 6 hours a day, weekdays only.
+    plan = {"start": "2026-12-18", "hours": 6, "study_days": [False, True, True, True, True, True, False]}
+    monkeypatch.setattr(fde, "load_plan", lambda: plan)
+    assert fde.plan_today(on(18))["on"] == [1]
+    saturday = fde.plan_today(on(19))
+    assert saturday["on"] == [] and saturday["next"] == 1 and saturday["next_date"] == on(21)
+    assert fde.plan_today(on(21))["on"] == [1]
+
+
+def test_nothing_is_due_today_after_the_plan_ends(mon_wed_fri):
+    at = fde.plan_today(on(21))
+    assert at["on"] == [] and at["next"] is None
+
+
 # ---------------------------------------------------------------------------
 # fde.py and dashboard/logic.js agree
 
