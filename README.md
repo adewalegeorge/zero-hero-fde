@@ -80,8 +80,15 @@ dashboard and take a mock exam.
 | `python3 fde.py watch [w1d1]` | Reruns tests each time you save a lab file. |
 | `python3 fde.py status` | Runs every lab and reports whether you're ahead or behind. |
 | `python3 fde.py serve` | Serves the dashboard on port 8021. |
-| `python3 fde.py verify` | Checks that every reference solution passes, and runs the tests in `tests/` for the day locks, the schedule, and the local server. Use it if something seems broken. |
-| `python3 fde.py log "note"` | Adds a dated note to `progress/journal.md`. You can also add notes, and read them all, on the dashboard's **Progress** page. |
+| `python3 fde.py verify` | Checks that every reference solution passes, and runs the tests in `tests/` for the day locks, the schedule, the local server, and the hosted version. Use it if something seems broken. |
+| `python3 fde.py log "note"` | Adds a dated note to `progress/journal.md`, or to your hosted journal when `FDE_SITE` is set. You can also add notes, and read them all, on the dashboard's **Progress** page. |
+| `python3 fde.py sync` | Sends your lab results to your hosted dashboard, and copies its progress, plan, and journal to `progress/`. |
+
+## Optional: host the dashboard online
+
+To use the dashboard from any device, you can host it for free on Cloudflare,
+behind a sign-in only you can pass. Your labs still run on your computer. See
+[Host the dashboard on Cloudflare](docs/HOSTING.md).
 
 ## Optional: call the real API
 

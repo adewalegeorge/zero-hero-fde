@@ -1,0 +1,31 @@
+// Cloudflare Worker settings for the hosted dashboard. See docs/HOSTING.md.
+{
+  "name": "fde-dashboard",
+  "main": "cloudflare/worker.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    // The project folder, minus everything .assetsignore leaves out. Only the
+    // dashboard, the curriculum, and docs/REFERENCES.md are published.
+    "directory": ".",
+    "not_found_handling": "none",
+    // These paths always reach the Worker, even if a file has the same name.
+    "run_worker_first": ["/api/*", "/progress/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "fde-progress",
+      // Replace with the id that "npx wrangler d1 create fde-progress" prints.
+      "database_id": "REPLACE_WITH_YOUR_DATABASE_ID"
+    }
+  ],
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  "vars": {
+    // Your Zero Trust team domain, for example "yourteam.cloudflareaccess.com".
+    "ACCESS_TEAM_DOMAIN": "",
+    // The Application Audience (AUD) tag of your Access application.
+    "ACCESS_AUD": ""
+  }
+}

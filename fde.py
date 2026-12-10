@@ -12,7 +12,8 @@ Usage:
     python3 fde.py watch [id]           Rerun a lab's tests each time you save a file in it.
     python3 fde.py serve [port]         Serve the dashboard at http://localhost:8021.
     python3 fde.py verify               Check every reference solution and the dashboard's rules (environment self-test).
-    python3 fde.py log "note"           Add a dated note to progress/journal.md.
+    python3 fde.py log "note"           Add a dated note to progress/journal.md (or your hosted journal).
+    python3 fde.py sync                 Send lab results to your hosted dashboard and copy its progress here.
 
 Standard library only. Python 3.9 or later.
 """
@@ -991,10 +992,149 @@ def append_journal(text, now=None):
     return True
 
 
+# ---------------------------------------------------------------------------
+# Hosted dashboard (docs/HOSTING.md)
+
+
+class SiteError(Exception):
+    pass
+
+
+def site_config():
+    """Returns (site URL, headers) for the hosted dashboard, or None when
+    FDE_SITE isn't set. Cloudflare Access lets the requests through with a
+    service token, because a terminal can't sign in with a browser."""
+    site = os.environ.get("FDE_SITE", "").strip().rstrip("/")
+    if not site:
+        return None
+    if not site.startswith("https://") and not site.startswith("http://localhost"):
+        raise SiteError("FDE_SITE must start with https://, for example https://fde-dashboard.you.workers.dev")
+    headers = {"User-Agent": "fde-cli"}
+    client_id = os.environ.get("FDE_ACCESS_CLIENT_ID", "")
+    secret = os.environ.get("FDE_ACCESS_CLIENT_SECRET", "")
+    if client_id and secret:
+        headers["CF-Access-Client-Id"] = client_id
+        headers["CF-Access-Client-Secret"] = secret
+    elif not site.startswith("http://localhost"):
+        raise SiteError("Set FDE_ACCESS_CLIENT_ID and FDE_ACCESS_CLIENT_SECRET to your Access service token.")
+    return site, headers
+
+
+def site_request(config, method, path, body=None):
+    """Sends one request to the hosted dashboard. Returns the response body as
+    text, or None for 404."""
+    import urllib.error
+    import urllib.request
+
+    site, headers = config
+    headers = dict(headers)
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(site + path, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            # Access sends anyone it doesn't recognize to its sign-in page.
+            if "cloudflareaccess.com" in resp.geturl():
+                raise SiteError("Cloudflare Access didn't accept the service token. Check its id, secret, and policy.")
+            return resp.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        detail = exc.read().decode("utf-8", "replace").strip()[:200]
+        raise SiteError("%s %s: %d %s" % (method, path, exc.code, detail))
+    except urllib.error.URLError as exc:
+        raise SiteError("Couldn't reach %s: %s" % (site, exc.reason))
+
+
+def merge_journal(local, hosted):
+    """Returns (text for progress/journal.md, whether entries made only on
+    this computer were kept aside). The hosted journal wins, unless the local
+    file has entries the hosted one lacks."""
+    if not local or hosted.startswith(local.rstrip("\n")):
+        return hosted, False
+    return local, True
+
+
+def cmd_sync(args):
+    try:
+        config = site_config()
+        if config is None:
+            print("Set FDE_SITE to your hosted dashboard first. See docs/HOSTING.md.")
+            return 2
+        if os.path.exists(PROGRESS_FILE):
+            site_request(config, "POST", "/api/progress", load_progress())
+            print("Sent your lab results.")
+        os.makedirs(PROGRESS_DIR, exist_ok=True)
+        state = site_request(config, "GET", "/progress/state.json")
+        if state is not None:
+            try:
+                with open(STATE_FILE) as f:
+                    mine = float(json.load(f).get("updated") or 0)
+            except (OSError, ValueError, AttributeError, TypeError):
+                mine = 0
+            if float(json.loads(state).get("updated") or 0) >= mine:
+                with open(STATE_FILE, "w") as f:
+                    f.write(state)
+                print("Copied your dashboard progress to progress/state.json.")
+        plan = site_request(config, "GET", "/progress/plan.json")
+        if plan is not None:
+            with open(PLAN_FILE, "w") as f:
+                f.write(plan)
+            progress = load_progress()
+            progress["start_date"] = json.loads(plan).get("start")
+            save_progress(progress)
+            print("Copied your study plan to progress/plan.json.")
+        journal = site_request(config, "GET", "/progress/journal.md")
+        if journal is not None:
+            try:
+                with open(JOURNAL_FILE) as f:
+                    local = f.read()
+            except OSError:
+                local = ""
+            text, kept = merge_journal(local, journal)
+            if kept:
+                hosted_copy = os.path.join(PROGRESS_DIR, "journal.hosted.md")
+                with open(hosted_copy, "w") as f:
+                    f.write(journal)
+                print(yellow("progress/journal.md has entries the hosted journal doesn't, so it was left as it is.") +
+                      " The hosted journal is in progress/journal.hosted.md.")
+            else:
+                with open(JOURNAL_FILE, "w") as f:
+                    f.write(text)
+                print("Copied your journal to progress/journal.md.")
+    except SiteError as exc:
+        print(red(str(exc)))
+        return 1
+    print(green("Synced with %s" % config[0]))
+    return 0
+
+
 def cmd_log(args):
-    if not args or not append_journal(" ".join(args)):
-        print('Usage: python3 fde.py log "What I learned today"')
+    usage = 'Usage: python3 fde.py log "What I learned today"'
+    text = journal_text(" ".join(args))
+    if not text:
+        print(usage)
         return 2
+    try:
+        config = site_config()
+    except SiteError as exc:
+        print(red(str(exc)))
+        return 1
+    if config:
+        # Uses this computer's date and time, as the dashboard does.
+        now = datetime.datetime.now()
+        try:
+            site_request(config, "POST", "/api/journal", {
+                "text": text, "date": now.date().isoformat(), "time": now.strftime("%H:%M"),
+                "day": program_day(load_progress(), now.date())})
+        except SiteError as exc:
+            print(red(str(exc)))
+            return 1
+        print("Added to your hosted journal. Run python3 fde.py sync to copy it to progress/journal.md.")
+        return 0
+    append_journal(text)
     print("Added to progress/journal.md")
     return 0
 
@@ -1002,7 +1142,7 @@ def cmd_log(args):
 COMMANDS = {
     "start": cmd_start, "today": cmd_today, "day": cmd_day, "test": cmd_test,
     "status": cmd_status, "watch": cmd_watch, "serve": cmd_serve, "verify": cmd_verify,
-    "log": cmd_log, "study": cmd_study,
+    "log": cmd_log, "study": cmd_study, "sync": cmd_sync,
 }
 
 
