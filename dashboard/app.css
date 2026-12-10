@@ -83,7 +83,7 @@ html { scroll-behavior: smooth; }
 .week-top { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); margin-bottom: var(--s5); }
 .week-top .hero { margin-bottom: 0; }
 @media (min-width: 1101px) { .week-top { grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); } }
-.day-grid { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.day-grid { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
 .day-card { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s5); border: var(--border); border-radius: var(--r-card); background: var(--surface); color: var(--ink); text-decoration: none; }
 .ui a.day-card { color: var(--ink); }
 .day-card:hover { background: #fffdf6; }
@@ -115,7 +115,7 @@ html { scroll-behavior: smooth; }
 .ask { font-size: 19px; font-weight: 500; }
 
 /* Readings as a grid of tickable cards on wide screens. */
-.reading-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
+.reading-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); }
 .reading { display: flex; gap: var(--s3); padding: var(--s5); border: var(--border); border-radius: 20px; background: var(--surface); }
 .reading.is-done { background: #f1f8f3; }
 .reading input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--ink); flex: none; }
@@ -152,7 +152,7 @@ html { scroll-behavior: smooth; }
 .locked p { margin: 0; max-width: 60ch; }
 
 /* Scenarios. */
-.scenario-grid { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+.scenario-grid { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }
 .scenario-card { min-height: 0; text-decoration: none; }
 .ui a.scenario-card { color: var(--ink); }
 .scenario-layout { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -187,7 +187,7 @@ html { scroll-behavior: smooth; }
 .chart text { font-size: 10px; fill: var(--ink-muted); font-family: var(--font); }
 
 /* Settings and help. */
-.settings { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); align-items: start; }
+.settings { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); align-items: start; }
 
 /* References: long Markdown flows into columns on wide screens. */
 .md { column-width: 560px; column-gap: var(--s7); }
@@ -201,3 +201,38 @@ html { scroll-behavior: smooth; }
 .ui a.result { color: var(--ink); }
 .result small { display: block; color: var(--ink-muted); }
 mark { background: var(--yellow); border-radius: 4px; padding: 0 2px; }
+
+/* Setup screen: the form on the left, the live schedule preview on the right. */
+.setup { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1101px) { .setup { grid-template-columns: minmax(380px, 5fr) minmax(0, 7fr); } .setup > :last-child { position: sticky; top: var(--s5); } }
+.setup fieldset { border: 0; padding: 0; margin: 0 0 var(--s4); }
+.setup legend { font-size: var(--fs-small); color: var(--ink-muted); margin-bottom: 6px; padding: 0; }
+.setup .field > label, .setup legend { font-size: 16px; color: var(--ink); font-weight: 500; }
+.setup .field { margin-bottom: var(--s5); }
+.setup input[type="range"] { width: 100%; accent-color: var(--accent-strong); }
+.daypick { position: relative; }
+.daypick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.daypick span { display: inline-block; min-width: 56px; text-align: center; padding: 9px 12px; border: var(--border); border-radius: var(--r-control); background: var(--surface); cursor: pointer; }
+.daypick input:checked + span { background: var(--ink); color: #fff; }
+.daypick input:focus-visible + span { box-shadow: var(--focus); }
+.setup .stats .stat b { font-size: 26px; }
+
+/* Tablets and phones. */
+@media (max-width: 1100px) {
+  .topbar { flex-wrap: wrap; }
+  .topbar-end { flex: 1; justify-content: flex-end; }
+}
+@media (max-width: 760px) {
+  .panel, .hero, .feature, .stat { padding: var(--s5) var(--s4); }
+  .hero h1 { font-size: 26px; }
+  .hero-actions { justify-content: flex-start; }
+  .section-head h1, .section-head h2 { font-size: 28px; }
+  .week-card { min-height: 0; }
+  .lessons th:nth-child(2), .lessons td:nth-child(2) { display: none; }
+  .tabs { width: 100%; }
+  .day-layout, .cols, .setup { gap: var(--s4); }
+  .reading { padding: var(--s4); }
+  .md { column-width: auto; columns: 1; }
+  .popover { top: 72px; right: 8px; }
+  .data { font-size: 14px; }
+}

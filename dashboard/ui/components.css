@@ -178,7 +178,8 @@
   .rail { position: fixed; inset: auto 0 0 0; z-index: 10; flex-direction: row; justify-content: space-around; padding: var(--s2); background: var(--frame); }
   .rail-group { flex-direction: row; }
   .rail-group + .rail-group { margin-top: 0; }
-  .rail-spacer, .rail .rail-utility { display: none; }
+  .rail-spacer, .rail .rail-utility[title="How it works"] { display: none; }
+  .rail-group:first-child { flex: 1; justify-content: space-around; }
   .rail a { width: 48px; height: 48px; }
   .cards { grid-template-columns: 1fr; }
   .search { display: none; }

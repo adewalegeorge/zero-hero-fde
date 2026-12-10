@@ -33,6 +33,7 @@ CURRICULUM_DIR = os.path.join(ROOT, "curriculum")
 PROGRESS_DIR = os.path.join(ROOT, "progress")
 PROGRESS_FILE = os.path.join(PROGRESS_DIR, "progress.json")
 JOURNAL_FILE = os.path.join(PROGRESS_DIR, "journal.md")
+PLAN_FILE = os.path.join(PROGRESS_DIR, "plan.json")
 TOTAL_DAYS = 21
 
 USE_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
@@ -126,13 +127,59 @@ def load_days():
     return days
 
 
+def load_plan():
+    """Returns the study plan saved by the dashboard's setup screen, or None."""
+    try:
+        with open(PLAN_FILE) as f:
+            plan = json.load(f)
+        datetime.date.fromisoformat(plan["start"])
+        if any(plan["study_days"]) and float(plan["hours"]) > 0:
+            return plan
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def schedule(plan):
+    """Maps each program day number to its (start, end) calendar dates.
+
+    Program days run in order. Each one takes its planned hours out of your study
+    sessions, so a long day can span two sessions and short days can share one.
+    The dashboard runs the same allocation in app.js.
+    """
+    hours = float(plan["hours"])
+    # The plan uses JavaScript weekday numbers: 0 is Sunday.
+    studies = lambda d: plan["study_days"][(d.weekday() + 1) % 7]
+    cur = datetime.date.fromisoformat(plan["start"])
+    while not studies(cur):
+        cur += datetime.timedelta(days=1)
+    left, out = hours, {}
+    for day in sorted(load_days().values(), key=lambda d: d["day_number"]):
+        need, first = float(day.get("hours", 6)), None
+        while need > 1e-9:
+            if left <= 1e-9:
+                cur += datetime.timedelta(days=1)
+                while not studies(cur):
+                    cur += datetime.timedelta(days=1)
+                left = hours
+            first = first or cur
+            take = min(need, left)
+            need -= take
+            left -= take
+        out[day["day_number"]] = (first, cur)
+    return out
+
+
 def program_day(progress, today=None):
+    """Returns the program day you're on. Days with a lower number are due."""
+    today = today or datetime.date.today()
+    plan = load_plan()
+    if plan:
+        return 1 + sum(1 for _, end in schedule(plan).values() if end < today)
     start = progress.get("start_date")
     if not start:
         return None
-    today = today or datetime.date.today()
-    delta = (today - datetime.date.fromisoformat(start)).days + 1
-    return delta
+    return (today - datetime.date.fromisoformat(start)).days + 1
 
 
 # ---------------------------------------------------------------------------
@@ -445,6 +492,36 @@ def make_server(args):
         def log_message(self, *a):
             pass
 
+        def do_POST(self):
+            # The only write the dashboard makes: your study plan, to progress/plan.json.
+            if self.path != "/api/plan":
+                self.send_error(404)
+                return
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                plan = {
+                    "name": str(body.get("name", ""))[:80],
+                    "start": datetime.date.fromisoformat(body["start"]).isoformat(),
+                    "deadline": datetime.date.fromisoformat(body["deadline"]).isoformat(),
+                    "study_days": [bool(x) for x in body["study_days"]][:7],
+                    "hours": max(0.5, min(16.0, float(body["hours"]))),
+                    "weeks": int(body.get("weeks", 3)),
+                    "time": str(body.get("time", ""))[:20],
+                }
+                if len(plan["study_days"]) != 7 or not any(plan["study_days"]):
+                    raise ValueError("study_days")
+            except (ValueError, KeyError, TypeError):
+                self.send_error(400, "Invalid plan")
+                return
+            os.makedirs(PROGRESS_DIR, exist_ok=True)
+            with open(PLAN_FILE, "w") as f:
+                json.dump(plan, f, indent=2)
+            progress = load_progress()
+            progress["start_date"] = plan["start"]
+            save_progress(progress)
+            self.send_response(204)
+            self.end_headers()
+
     socketserver.TCPServer.allow_reuse_address = True
     for candidate in range(port, port + 20):
         try:
@@ -484,9 +561,6 @@ def cmd_study(args):
     import threading
 
     progress = load_progress()
-    if not progress.get("start_date"):
-        cmd_start([])
-        progress = load_progress()
     n = max(1, min(program_day(progress) or 1, TOTAL_DAYS))
     day = next((d for d in load_days().values() if d.get("day_number") == n), None)
 
@@ -502,6 +576,8 @@ def cmd_study(args):
         print("Lab:        %s" % bold(os.path.join(lab["path"], "exercise.py")))
     print("Dashboard:  %s" % bold(url))
     print("Full plan:  python3 fde.py today")
+    if not load_plan():
+        print(yellow("New here? The dashboard opens on a short setup screen that builds your schedule."))
     print(dim("Your progress saves automatically: test results to progress/progress.json, "
               "checklists and quiz answers in your browser."))
     print()

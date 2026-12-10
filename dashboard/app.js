@@ -29,6 +29,8 @@
   var syncText = "";
   var examState = null;   // The mock exam in progress.
   var homeFilter = "all";
+  var plan = null;        // From progress/plan.json, written by the setup screen.
+  var sched = null;       // Program day number -> {start, end} dates.
   var esc = UI.esc;
 
   // ---------------------------------------------------------------- state
@@ -75,24 +77,61 @@
       return r.json();
     });
   }
-  function startDate() { return serverStart || state.startDate; }
-  function programDay() {
+  function startDate() { return plan ? plan.start : serverStart || state.startDate; }
+  function midnight(d) { var x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+  function parseDay(s) { return new Date(s + "T00:00:00"); }
+  function isoDay(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+  function fmt(d, year) { return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: year ? "numeric" : undefined }); }
+  function totalHours() { return days.reduce(function (a, d) { return a + (d.hours || 6); }, 0); }
+
+  // Spreads program days over your study sessions in order. fde.py runs the same
+  // allocation, so the terminal and the dashboard agree on what's due.
+  function buildSchedule(p) {
+    var out = {}, cur = parseDay(p.start), left = +p.hours, guard = 0;
+    function nextStudy(d) { while (!p.study_days[d.getDay()] && guard++ < 4000) d = addDays(d, 1); return d; }
+    cur = nextStudy(cur);
+    days.forEach(function (d) {
+      var need = d.hours || 6, first = null;
+      while (need > 1e-9 && guard++ < 4000) {
+        if (left <= 1e-9) { cur = nextStudy(addDays(cur, 1)); left = +p.hours; }
+        if (!first) first = cur;
+        var take = Math.min(need, left); need -= take; left -= take;
+      }
+      out[d.day_number] = { start: first, end: cur };
+    });
+    return out;
+  }
+  function refreshSchedule() {
     var s = startDate();
-    if (!s) return null;
-    var start = new Date(s + "T00:00:00");
-    var today = new Date(); today.setHours(0, 0, 0, 0);
-    return Math.floor((today - start) / 86400000) + 1;
+    if (plan) sched = buildSchedule(plan);
+    else if (s) sched = buildSchedule({ start: s, study_days: [1, 1, 1, 1, 1, 1, 1], hours: 24 });
+    else sched = null;
+  }
+  // The program day you're on: every day with a lower number is due.
+  function programDay() {
+    if (!sched) return null;
+    var today = midnight(new Date());
+    return 1 + days.filter(function (d) { return sched[d.day_number].end < today; }).length;
   }
   function todayNumber() {
     var n = programDay();
     return n == null ? null : Math.max(1, Math.min(n, TOTAL_DAYS));
   }
   function dateForDay(n) {
-    var s = startDate();
-    if (!s) return null;
-    var d = new Date(s + "T00:00:00");
-    d.setDate(d.getDate() + n - 1);
-    return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+    if (!sched || !sched[n]) return null;
+    var a = sched[n].start, b = sched[n].end;
+    return +a === +b ? fmt(a) : fmt(a) + " to " + fmt(b);
+  }
+  function scheduleLabel() {
+    if (!sched) return "Not started";
+    var today = midnight(new Date()), first = sched[1].start, last = sched[TOTAL_DAYS].end;
+    if (today < first) return "Starts " + fmt(first);
+    if (today > last) return "Plan complete";
+    var on = days.filter(function (d) { return sched[d.day_number].start <= today && today <= sched[d.day_number].end; })[0];
+    if (on) return "Day " + on.day_number + " of " + TOTAL_DAYS;
+    var nx = days.filter(function (d) { return sched[d.day_number].start > today; })[0];
+    return nx ? "Next session " + fmt(nx.start || sched[nx.day_number].start) : "Plan complete";
   }
   function typeLabel(t) {
     return { lab: "Lab", scenario: "Scenario drill", capstone: "Capstone", review: "Review" }[t] || "Lab";
@@ -204,7 +243,7 @@
   }
   function alerts() {
     var n = programDay(), out = [];
-    if (n == null) return [{ text: "Set a start date to turn on the schedule.", href: "#/settings" }];
+    if (n == null) return [{ text: "Set up your study plan to turn on the schedule.", href: "#/welcome" }];
     days.filter(function (d) { return d.lab && d.day_number < n && !labPassed(d); }).forEach(function (d) {
       out.push({ text: "Day " + d.day_number + " lab was due before today: " + d.title, href: dayHref(d, "lab"), tag: UI.tag("Behind", "warning") });
     });
@@ -231,11 +270,10 @@
       { href: "#/help", icon: "help", label: "How it works", current: view === "help", utility: true },
       { href: "#/settings", icon: "gear", label: "Settings", current: view === "settings", utility: true }
     ]).replace('<nav class="rail"', '<nav id="rail" class="rail"');
-    var n = programDay();
-    var detail = n == null ? "Not started" : n < 1 ? "Starts in " + (1 - n) + " day(s)" : n > TOTAL_DAYS ? "Program complete" : "Day " + n + " of " + TOTAL_DAYS;
+    var detail = scheduleLabel();
     var q = view === "search" ? decodeURIComponent(location.hash.split("/")[2] || "") : "";
     document.getElementById("topbar").innerHTML = UI.topBar({
-      user: state.settings.name || "Learner", userDetail: detail, alerts: alerts().length,
+      user: (plan && plan.name) || state.settings.name || "Learner", userDetail: detail, alerts: alerts().length,
       search: { placeholder: "Search days, readings, and questions", value: q }
     });
   }
@@ -257,6 +295,8 @@
 
   function render() {
     var r = route(), view = r.view, parts = r.parts;
+    if (!plan && !state.planSkipped && view === "home") { location.replace("#/welcome"); return; }
+    refreshSchedule();
     if (view !== "exam" && examState && examState.timer) { clearInterval(examState.timer); examState.timer = null; }
     var html;
     if (view === "day" && dayById[parts[1]]) html = viewDay(dayById[parts[1]], parts[2]);
@@ -267,6 +307,7 @@
     else if (view === "progress") html = viewProgress();
     else if (view === "settings") html = viewSettings();
     else if (view === "help") html = viewHelp();
+    else if (view === "welcome") html = viewWelcome();
     else if (view === "search") html = viewSearch(decodeURIComponent(parts[1] || ""));
     else { view = "home"; html = viewHome(); }
     renderShell(view);
@@ -337,8 +378,8 @@
 
   function milestoneCard(n, filter) {
     if (n == null) {
-      return UI.featureCard({ eyebrow: "Get started", tag: "21 days", title: "Set your start date to turn on the schedule",
-        note: "Or run python3 fde.py, which sets it the first time.", cta: "Open settings", href: "#/settings" });
+      return UI.featureCard({ eyebrow: "Get started", tag: "21 days", title: "Build your study plan",
+        note: "Tell the program how long you have and when you study. It builds your schedule.", cta: "Set up my plan", href: "#/welcome" });
     }
     var m = days.filter(function (d) { return d.type !== "lab" && !dayDone(d) && (filter === "all" || d.week === filter); })[0];
     if (m) {
@@ -764,12 +805,10 @@
 
   function viewSettings() {
     return UI.sectionHeader("Settings") + '<div class="settings">' +
-      UI.panel("Profile", '<div class="field"><label for="set-name">Display name</label><input type="text" id="set-name" value="' + esc(state.settings.name) + '" placeholder="Learner"></div>' +
+      UI.panel("Profile", '<div class="field"><label for="set-name">Display name</label><input type="text" id="set-name" value="' + esc((plan && plan.name) || state.settings.name) + '" placeholder="Learner"></div>' +
         '<p class="small muted">Shown in the top bar. Stored only in this browser.</p>' + UI.button("Save name", { attrs: { id: "save-name" } })) +
-      UI.panel("Schedule", "<p>Start date: <strong>" + esc(startDate() || "not set") + "</strong>" + (serverStart ? " (from <code>fde.py</code>)" : "") + "</p>" +
-        '<div class="field"><label for="start-date">New start date</label><input type="date" id="start-date" value="' + esc(startDate() || "") + '"></div>' +
-        UI.button("Save start date", { attrs: { id: "set-start" } }) +
-        '<p class="small muted">A date set with <code>python3 fde.py start</code> takes priority over this one.</p>') +
+      UI.panel("Study plan", plan ? "<p>" + esc(planSummary(plan)) + "</p><p>Projected finish: <strong>" + esc(fmt(sched[TOTAL_DAYS].end, true)) + "</strong></p>" +
+        UI.button("Edit my plan", { href: "#/welcome" }) : "<p>No plan yet.</p>" + UI.button("Set up my plan", { href: "#/welcome" })) +
       UI.panel("Back up your browser progress", '<p class="small muted">Checklists, quiz answers, scenario answers, notes, and mock exams live in this browser. Export them to move to another browser or machine.</p>' +
         '<div class="row">' + UI.button("Export", { variant: "dark", attrs: { id: "export" } }) +
         '<label class="btn btn--ghost" for="import-file">Import</label><input type="file" id="import-file" accept="application/json" class="sr-only">' +
@@ -791,6 +830,83 @@
           return '<li class="check-row"><span class="meta">' + c.n + '.</span><span style="flex:1"><a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.title) + "</a>" +
             (c.access && c.access !== "public" ? '<small class="muted" style="display:block">' + esc(c.access) + "</small>" : "") + '</span><span class="meta">' + c.minutes + " min</span></li>";
         }).join("") + "</ul>") + "</div>";
+  }
+
+  // ---------------------------------------------------------------- setup
+
+  var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  var TIMES = { morning: "mornings", afternoon: "afternoons", evening: "evenings", flexible: "any time of day" };
+
+  function planSummary(p) {
+    var ds = [1, 2, 3, 4, 5, 6, 0].filter(function (i) { return p.study_days[i]; }).map(function (i) { return WEEKDAYS[i]; });
+    return p.hours + " hours on " + ds.join(", ") + (p.time && TIMES[p.time] ? ", " + TIMES[p.time] : "") + ".";
+  }
+  function draftPlan() {
+    var start = document.getElementById("p-start").value || isoDay(new Date());
+    var weeksN = parseInt(document.getElementById("p-weeks").value, 10) || 3;
+    return {
+      name: document.getElementById("p-name").value.trim(), start: start,
+      deadline: isoDay(addDays(parseDay(start), weeksN * 7 - 1)), weeks: weeksN,
+      study_days: [0, 1, 2, 3, 4, 5, 6].map(function (i) { return document.getElementById("p-d" + i).checked; }),
+      hours: parseFloat(document.getElementById("p-hours").value) || 3,
+      time: document.getElementById("p-time").value
+    };
+  }
+  function planPreview(p) {
+    var need = totalHours(), sessions = 0, deadline = parseDay(p.deadline);
+    for (var d = parseDay(p.start); d <= deadline; d = addDays(d, 1)) if (p.study_days[d.getDay()]) sessions++;
+    if (!sessions) return UI.emptyState("Pick at least one study day", "The schedule needs days to work with.");
+    var s = buildSchedule(p), finish = s[TOTAL_DAYS].end, fits = finish <= deadline;
+    var perWeek = p.study_days.filter(Boolean).length * p.hours;
+    var spare = Math.round((deadline - finish) / 86400000);
+    var advice;
+    if (fits) {
+      advice = spare >= 3 ? "You finish " + spare + " days before your deadline. Keep the spare days for review and a second mock exam." :
+        "This fits, with little room to spare. If you miss a session, add an hour to the next one.";
+    } else {
+      var hrs = Math.ceil((need / sessions) * 2) / 2, daysPerWeek = Math.ceil(need / p.hours / p.weeks);
+      advice = "This plan needs about " + Math.round(need - sessions * p.hours) + " more hours than your window has. " +
+        (hrs <= 12 ? "To finish on time, study " + hrs + " hours on each study day" : "To finish on time, extend your deadline") +
+        (daysPerWeek <= 7 ? ", or study " + daysPerWeek + " days a week at " + p.hours + " hours." : ".");
+    }
+    var weekRows = weeks.map(function (w) {
+      var wd = days.filter(function (d) { return d.week === w.week; });
+      return "<tr><td>" + weekTag(w.week) + "</td><td>" + esc(w.title) + "</td><td>" + esc(fmt(s[wd[0].day_number].start)) + " to " +
+        esc(fmt(s[wd[wd.length - 1].day_number].end)) + "</td></tr>";
+    }).join("");
+    return '<div class="stats">' + UI.statTile(need + " h", "Program length") + UI.statTile(perWeek + " h", "Your hours a week") +
+      UI.statTile(sessions, "Study days before your deadline") + UI.statTile(fmt(finish), "Projected finish") + "</div>" +
+      '<div class="row" style="margin:var(--s5) 0 var(--s3)">' + (fits ? UI.tag("Fits your deadline", "success") : UI.tag("Doesn't fit yet", "warning")) +
+      UI.tag("Deadline " + fmt(deadline)) + "</div><p>" + esc(advice) + "</p>" +
+      '<div class="table-wrap"><table class="data"><thead><tr><th>Week</th><th>Theme</th><th>Your dates</th></tr></thead><tbody>' + weekRows + "</tbody></table></div>" +
+      '<p class="small muted">A long program day can span two sessions, and short ones can share a session. Labs, quizzes, and scenarios stay in the same order.</p>';
+  }
+  function viewWelcome() {
+    var p = plan || { name: state.settings.name || "", start: isoDay(new Date()), weeks: 3, study_days: [0, 1, 1, 1, 1, 1, 0], hours: 4, time: "evening" };
+    var dayPick = [1, 2, 3, 4, 5, 6, 0].map(function (i) {
+      return '<label class="daypick"><input type="checkbox" id="p-d' + i + '"' + (p.study_days[i] ? " checked" : "") + "><span>" + WEEKDAYS[i] + "</span></label>";
+    }).join("");
+    var form = UI.panel(plan ? "Edit your plan" : "Welcome", (plan ? "" : '<p class="muted">Answer four questions. The program fits its ' + totalHours() +
+      " hours of study to your time, and every date in the dashboard follows your plan.</p>") +
+      '<div class="field"><label for="p-name">1. What should we call you?</label><input type="text" id="p-name" autocomplete="given-name" value="' + esc(p.name || "") + '" placeholder="Your name"></div>' +
+      '<div class="field"><label for="p-weeks">2. How long do you have?</label><div class="row"><select id="p-weeks">' +
+      [1, 2, 3, 4, 5, 6, 8, 10, 12].map(function (n) { return '<option value="' + n + '"' + (n === (p.weeks || 3) ? " selected" : "") + ">" + n + " week" + (n > 1 ? "s" : "") + "</option>"; }).join("") +
+      '</select><span class="muted small">starting</span><label for="p-start" class="sr-only">Start date</label><input type="date" id="p-start" value="' + esc(p.start) + '"></div></div>' +
+      '<fieldset class="field"><legend>3. Which days can you study?</legend><div class="row">' + dayPick + "</div></fieldset>" +
+      '<div class="field"><label for="p-hours">4. How many hours on each study day? <strong id="p-hours-out">' + p.hours + ' h</strong></label>' +
+      '<input type="range" id="p-hours" min="1" max="10" step="0.5" value="' + p.hours + '"></div>' +
+      '<div class="field"><label for="p-time">When do you usually study? (optional)</label><select id="p-time">' +
+      Object.keys(TIMES).map(function (k) { return '<option value="' + k + '"' + (p.time === k ? " selected" : "") + ">" + k.charAt(0).toUpperCase() + k.slice(1) + "</option>"; }).join("") +
+      "</select></div>" + '<div class="row">' + UI.button(plan ? "Save my plan" : "Build my plan", { attrs: { id: "p-save" } }) +
+      (plan ? UI.button("Cancel", { variant: "ghost", href: "#/" }) : UI.button("Skip for now", { variant: "ghost", attrs: { id: "p-skip" } })) + "</div>");
+    return UI.sectionHeader(plan ? "Your study plan" : "Set up your study plan") +
+      '<div class="setup">' + form + '<section class="panel" aria-live="polite"><div class="panel-head"><h2>Your schedule</h2></div><div id="p-preview"></div></section></div>';
+  }
+  function savePlan(p) {
+    return fetch("../api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) })
+      .then(function (r) { if (!r.ok) throw new Error("save failed"); })
+      .catch(function () { toast("Saved in this browser only. Restart python3 fde.py so the terminal can use your plan."); })
+      .then(function () { plan = p; state.plan = p; state.settings.name = p.name; save(); });
   }
 
   // ---------------------------------------------------------------- search
@@ -928,10 +1044,29 @@
       }
     }
 
+    if (view === "welcome") {
+      var upd = function () {
+        var hv = document.getElementById("p-hours").value;
+        document.getElementById("p-hours-out").textContent = hv + " h";
+        document.getElementById("p-preview").innerHTML = planPreview(draftPlan());
+      };
+      root.querySelectorAll("input, select").forEach(function (el) { el.addEventListener("input", upd); el.addEventListener("change", upd); });
+      upd();
+      document.getElementById("p-save").addEventListener("click", function () {
+        var p = draftPlan();
+        if (!p.study_days.some(Boolean)) { toast("Pick at least one study day"); return; }
+        savePlan(p).then(function () { toast("Plan saved"); location.hash = "#/"; });
+      });
+      var skip = document.getElementById("p-skip");
+      if (skip) skip.addEventListener("click", function () { state.planSkipped = true; save(); location.hash = "#/"; });
+    }
+
     if (view === "settings") {
       var sn = document.getElementById("save-name");
       if (sn) sn.addEventListener("click", function () {
-        state.settings.name = document.getElementById("set-name").value.trim(); save(); toast("Name saved"); render();
+        state.settings.name = document.getElementById("set-name").value.trim(); save();
+        if (plan) { var np = Object.assign({}, plan, { name: state.settings.name }); savePlan(np).then(render); } else render();
+        toast("Name saved");
       });
       var setStart = document.getElementById("set-start");
       if (setStart) setStart.addEventListener("click", function () {
@@ -1027,6 +1162,8 @@
         (w.days || []).forEach(function (d) { d.week = w.week; days.push(d); dayById[d.id] = d; });
       });
       days.sort(function (a, b) { return a.day_number - b.day_number; });
+      return fetchJSON("../progress/plan.json").then(function (p) { plan = p; }).catch(function () { plan = state.plan || null; });
+    }).then(function () {
       return refreshProgress(true);
     }).then(function () {
       bindShell();
