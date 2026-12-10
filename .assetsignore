@@ -1,9 +1,0 @@
-# Wrangler publishes the project folder as static files. Everything is left out
-# except the dashboard, the curriculum, and the reading list, so your progress,
-# lab code, and solutions stay off the web.
-/*
-!/dashboard/
-!/curriculum/
-!/docs/
-/docs/*
-!/docs/REFERENCES.md

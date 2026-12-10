@@ -3,8 +3,7 @@
  * Data sources:
  *   ../curriculum/program.json and week1-3.json   The curriculum (read-only).
  *   ../progress/progress.json                     Lab test results written by fde.py.
- *   On the hosted version, the Cloudflare Worker in cloudflare/api.mjs serves the same files.
- *   localStorage["fde.v1"] (on the hosted version, "fde.v1:" + your email address)                         Your checklists, quiz answers, scenario
+ *   localStorage["fde.v1"]                         Your checklists, quiz answers, scenario
  *                                                  answers, mock exams, bookmarks, and settings.
  *                                                  Mirrored to progress/state.json, so fde.py
  *                                                  can apply the day locks too.
@@ -18,7 +17,6 @@
   var STORE_KEY = "fde.v1";
   var TOTAL_DAYS = 21;
   var POLL_MS = 5000;
-  var HOSTED_POLL_MS = 15000; // Each check is a paid request on the hosted version, so it checks less often.
   var DAY_TABS = [
     { id: "brief", label: "Brief" }, { id: "learn", label: "Learn" }, { id: "lab", label: "Lab" },
     { id: "quiz", label: "Quiz" }, { id: "solution", label: "Solution" }, { id: "notes", label: "Notes" }
@@ -32,8 +30,6 @@
   var serverStart = null; // Start date from progress.json, if set.
   var syncText = "";
   var watching = null;    // Whether the server also reruns tests on save; null if unknown.
-  var hosted = false;     // Whether this is the Cloudflare version rather than python3 fde.py.
-  var profile = null;     // On the hosted version, the email address you signed in with.
   var appVersion = null;  // The server's fingerprint of the dashboard and curriculum files at load.
   var examState = null;   // The mock exam in progress.
   var homeFilter = "all";
@@ -1097,8 +1093,7 @@
       UI.panel("Add to your journal", '<div class="field"><label for="journal-text">What did you learn, decide, or get stuck on?</label>' +
         '<textarea id="journal-text" maxlength="2000" required aria-describedby="journal-text-error journal-text-hint"></textarea>' +
         '<p class="field-error" id="journal-text-error" hidden></p>' +
-        '<p class="small muted" id="journal-text-hint">' + (hosted ? "Saved to your hosted journal. <code>python3 fde.py sync</code> copies it to <code>progress/journal.md</code>." :
-          "Saved to <code>progress/journal.md</code>, the same file <code>python3 fde.py log</code> writes.") + ' Each entry is one line, so line breaks become spaces.</p></div>' +
+        '<p class="small muted" id="journal-text-hint">Saved to <code>progress/journal.md</code>, the same file <code>python3 fde.py log</code> writes. Each entry is one line, so line breaks become spaces.</p></div>' +
         UI.button("Add entry", { attrs: { id: "journal-add" } })) +
       UI.panel("Journal", '<div id="journal-list">' + journalList() + "</div>") + "</div>";
   }
@@ -1167,7 +1162,7 @@
     var text = box.value.trim();
     if (!text) { fieldError("journal-text", "Write something first."); box.focus(); return; }
     fieldError("journal-text", "");
-    fetch("../api/journal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text, date: isoDay(new Date()), time: new Date().toTimeString().slice(0, 5), day: programDay() }) })
+    fetch("../api/journal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text }) })
       .then(function (r) {
         if (!r.ok) throw new Error(r.status);
         box.value = "";
@@ -1175,8 +1170,7 @@
         return loadJournal();
       })
       .catch(function () {
-        fieldError("journal-text", hosted ? "Couldn't save the entry. Check your connection, then try again." :
-          "Couldn't save the entry. Check that python3 fde.py is still running, then try again.");
+        fieldError("journal-text", "Couldn't save the entry. Check that python3 fde.py is still running, then try again.");
       });
   }
   function activityChart() {
@@ -1203,9 +1197,7 @@
     return UI.sectionHeader("Settings") + '<div class="settings">' +
       UI.panel("Profile", '<div class="field"><label for="set-name">Display name</label><input type="text" id="set-name" required aria-describedby="set-name-error" value="' + esc((plan && plan.name) || state.settings.name) + '" placeholder="Your name">' +
         '<p class="field-error" id="set-name-error" hidden></p></div>' +
-        '<p class="small muted">Shown in the top bar.' + (hosted ? "" : " Stored only in this browser.") + "</p>" + UI.button("Save name", { attrs: { id: "save-name" } }) +
-        (profile ? '<p class="small muted">Signed in as <strong>' + esc(profile) + '</strong>. Your progress, plan, and journal are saved to your own profile.</p>' +
-          UI.button("Sign out", { variant: "ghost", href: "/cdn-cgi/access/logout" }) : "")) +
+        '<p class="small muted">Shown in the top bar. Stored only in this browser.</p>' + UI.button("Save name", { attrs: { id: "save-name" } })) +
       UI.panel("Study plan", plan ? "<p>" + esc(planSummary(plan)) + "</p><p>Projected finish: <strong>" + esc(fmt(sched[TOTAL_DAYS].end, true)) + "</strong></p>" +
         UI.button("Edit my plan", { href: "#/welcome" }) : "<p>No plan yet.</p>" + UI.button("Set up my plan", { href: "#/welcome" })) +
       UI.panel("Back up your browser progress", '<p class="small muted">Checklists, quiz answers, scenario answers, notes, and mock exams live in this browser. Export them to move to another browser or machine.</p>' +
@@ -1316,8 +1308,7 @@
   function savePlan(p) {
     return fetch("../api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(p) })
       .then(function (r) { if (!r.ok) throw new Error("save failed"); })
-      .catch(function () { toast(hosted ? "Saved in this browser only. Check your connection, then save your plan again." :
-        "Saved in this browser only. Restart python3 fde.py so the terminal can use your plan."); })
+      .catch(function () { toast("Saved in this browser only. Restart python3 fde.py so the terminal can use your plan."); })
       .then(function () { plan = p; state.plan = p; state.settings.name = p.name; save(); });
   }
 
@@ -1532,8 +1523,7 @@
     var el = document.getElementById("sync-status");
     if (el) el.textContent = syncText;
     var hint = document.getElementById("sync-hint");
-    if (hint) hint.innerHTML = hosted ? "To update these results, run your lab tests on your computer, then run <code>python3 fde.py sync</code>." :
-      watching === true ? "Tests rerun each time you save a lab file. This page shows the results within 5 seconds." :
+    if (hint) hint.innerHTML = watching === true ? "Tests rerun each time you save a lab file. This page shows the results within 5 seconds." :
       watching === false ? "Tests don't rerun when you save. To turn that on, stop this server and run <code>python3 fde.py</code>." :
       "To rerun tests each time you save a lab file, run <code>python3 fde.py</code>.";
   }
@@ -1595,20 +1585,7 @@
       view.innerHTML = UI.panel("Start the local server", "<p>Browsers block the dashboard from reading local files. In the project folder, run <code>python3 fde.py</code>.</p>");
       return;
     }
-    // The hosted version says who signed in. Each person's browser copy gets its
-    // own key, so on a shared computer one person's progress never reaches
-    // another person's profile.
-    fetchJSON("../api/status").then(function (s) {
-      watching = !!s.watching; hosted = !!s.hosted; appVersion = s.version || null;
-      if (hosted && s.user) {
-        profile = s.user;
-        STORE_KEY = "fde.v1:" + profile;
-        state = loadState();
-        lastStamp = state.updated || 0;
-      }
-    }).catch(function () {}).then(function () {
-      return fetchJSON("../curriculum/program.json");
-    }).then(function (p) {
+    fetchJSON("../curriculum/program.json").then(function (p) {
       program = p;
       return Promise.all(p.weeks.map(function (w) {
         return fetchJSON("../curriculum/" + w.file).catch(function () { return null; });
@@ -1630,6 +1607,7 @@
     }).then(function () {
       // Progress saved before quizDone existed: record quizzes already fully answered.
       if (markQuizzesDone()) save();
+      return fetchJSON("../api/status").then(function (s) { watching = !!s.watching; appVersion = s.version || null; }).catch(function () {});
     }).then(function () {
       return refreshProgress(true);
     }).then(function () {
@@ -1637,7 +1615,7 @@
       render();
       window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
       // Skips checks while the tab is hidden, and checks at once when you come back.
-      setInterval(function () { if (!document.hidden) refreshProgress(false); }, hosted ? HOSTED_POLL_MS : POLL_MS);
+      setInterval(function () { if (!document.hidden) refreshProgress(false); }, POLL_MS);
       document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshProgress(false); });
     }).catch(function (e) {
       view.innerHTML = UI.panel("Couldn't load the curriculum", "<p>" + esc(e.message) + "</p>");
