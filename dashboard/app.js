@@ -41,7 +41,7 @@
   function emptyState() {
     return { startDate: null, steps: {}, reads: {}, quiz: {}, scenarios: {}, exams: [],
              examAnswers: {}, courses: {}, solutionsSeen: {}, notes: {}, visited: {},
-             bookmarks: {}, settings: { name: "" }, updated: 0 };
+             bookmarks: {}, settings: { name: "" }, quizDone: {}, updated: 0 };
   }
   function loadState() {
     try {
@@ -68,6 +68,7 @@
   function adoptState(s) {
     state = Object.assign(emptyState(), s);
     state.settings = Object.assign({ name: "" }, state.settings);
+    state.quizDone = state.quizDone || {};
     lastStamp = Math.max(lastStamp, state.updated || 0);
     localStorage.setItem(STORE_KEY, JSON.stringify(state));
   }
@@ -118,23 +119,8 @@
   function fmt(d, year) { return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: year ? "numeric" : undefined }); }
   function totalHours() { return days.reduce(function (a, d) { return a + (d.hours || 6); }, 0); }
 
-  // Spreads program days over your study sessions in order. fde.py runs the same
-  // allocation, so the terminal and the dashboard agree on what's due.
-  function buildSchedule(p) {
-    var out = {}, cur = parseDay(p.start), left = +p.hours, guard = 0;
-    function nextStudy(d) { while (!p.study_days[d.getDay()] && guard++ < 4000) d = addDays(d, 1); return d; }
-    cur = nextStudy(cur);
-    days.forEach(function (d) {
-      var need = d.hours || 6, first = null;
-      while (need > 1e-9 && guard++ < 4000) {
-        if (left <= 1e-9) { cur = nextStudy(addDays(cur, 1)); left = +p.hours; }
-        if (!first) first = cur;
-        var take = Math.min(need, left); need -= take; left -= take;
-      }
-      out[d.day_number] = { start: first, end: cur };
-    });
-    return out;
-  }
+  // logic.js holds the schedule, so fde.py, the dashboard, and the tests agree on what's due.
+  function buildSchedule(p) { return FDELogic.buildSchedule(days, p); }
   function refreshSchedule() {
     var s = startDate();
     if (plan) sched = buildSchedule(plan);
@@ -236,16 +222,24 @@
   }
   // ---------------------------------------------------------------- progression
 
-  // A day qualifies when its lab tests pass (if it has a lab) and every quiz
-  // question is answered. Day N opens when every day before it qualifies.
-  // fde.py applies the same rule, using progress/state.json.
-  function qualified(d) {
-    var c = counts(d);
-    return (!d.lab || labPassed(d)) && c.quiz >= c.quizTotal;
-  }
+  // The rule lives in logic.js: a day qualifies once its lab has ever passed and
+  // its quiz has ever been fully answered. Day N opens when every day before it
+  // qualifies. fde.py applies the same rule, using progress/state.json.
+  function gaps(d) { return FDELogic.dayGaps(d, labResults, state.quiz, state.quizDone); }
+  function qualified(d) { return !gaps(d).length; }
   // The first day before day n that doesn't qualify, or null if day n is open.
-  function firstBlocker(n) {
-    return days.filter(function (d) { return d.day_number < n && !qualified(d); })[0] || null;
+  function firstBlocker(n) { return FDELogic.firstBlocker(days, n, labResults, state.quiz, state.quizDone); }
+  // Records each fully answered quiz, so clearing it to try again keeps later days open.
+  function markQuizzesDone() {
+    var changed = false;
+    state.quizDone = state.quizDone || {};
+    days.forEach(function (d) {
+      var total = (d.quiz || []).length;
+      if (total && !state.quizDone[d.id] && Object.keys(state.quiz[d.id] || {}).length >= total) {
+        state.quizDone[d.id] = true; changed = true;
+      }
+    });
+    return changed;
   }
   function isLocked(d) { return !!firstBlocker(d.day_number); }
   function openAfter(n) { return !firstBlocker(n + 1); }
@@ -253,9 +247,10 @@
   function lockReason(lead, gate) {
     var b = firstBlocker(gate + 1);
     if (!b) return "";
-    var c = counts(b), r = labStatus(b), need = [];
-    if (b.lab && !labPassed(b)) need.push("pass its lab tests" + (r && r.total ? " (" + r.passed + " of " + r.total + " pass)" : ""));
-    if (c.quiz < c.quizTotal) need.push("answer every quiz question (" + c.quiz + " of " + c.quizTotal + " answered)");
+    var need = gaps(b).map(function (g) {
+      return g.kind === "lab" ? "pass its lab tests" + (g.total ? " (" + g.passed + " of " + g.total + " pass)" : "") :
+        "answer every quiz question (" + g.answered + " of " + g.total + " answered)";
+    });
     return lead + (b.day_number === gate ? "" : " Day " + b.day_number + " isn't complete yet.") +
       " To finish day " + b.day_number + ", " + need.join(" and ") + ".";
   }
@@ -1092,7 +1087,7 @@
       root.querySelectorAll("input[data-q]").forEach(function (r) {
         r.addEventListener("change", function () {
           var m = state.quiz[d.id] = state.quiz[d.id] || {};
-          m[+r.getAttribute("data-q")] = +r.value; save(); render();
+          m[+r.getAttribute("data-q")] = +r.value; markQuizzesDone(); save(); render();
         });
       });
       var qr = document.getElementById("quiz-reset");
@@ -1293,6 +1288,8 @@
         else if ((!s || mine > theirs) && localStorage.getItem(STORE_KEY)) pushState();
       });
     }).then(function () {
+      // Progress saved before quizDone existed: record quizzes already fully answered.
+      if (markQuizzesDone()) save();
       return fetchJSON("../api/status").then(function (s) { watching = !!s.watching; }).catch(function () {});
     }).then(function () {
       return refreshProgress(true);

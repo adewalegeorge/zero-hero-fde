@@ -1,0 +1,266 @@
+"""Tests for the rules in fde.py: day locks, the schedule, and the local server.
+
+They also check that fde.py and dashboard/logic.js agree, because the terminal
+and the dashboard must lock the same days and show the same dates.
+
+Run them with: python3 -m pytest tests
+"""
+
+import datetime
+import http.client
+import json
+import os
+import shutil
+import subprocess
+import threading
+
+import pytest
+
+import fde
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+# ---------------------------------------------------------------------------
+# Day locks
+
+
+def fake_days():
+    """Three days: two with a lab and a quiz, then a review with only a quiz."""
+    return {
+        "w1d1": {"id": "w1d1", "day_number": 1, "hours": 6, "lab": {"id": "w1d1"}, "quiz": [{}, {}]},
+        "w1d2": {"id": "w1d2", "day_number": 2, "hours": 6, "lab": {"id": "w1d2"}, "quiz": [{}, {}]},
+        "w1d3": {"id": "w1d3", "day_number": 3, "hours": 6, "quiz": [{}]},
+    }
+
+
+def progress(**labs):
+    return {"labs": labs}
+
+
+def browser(quiz=None, done=None):
+    return {"quiz": quiz or {}, "quizDone": done or {}}
+
+
+PASSED = {"status": "passed", "passed": 4, "total": 4, "first_passed": "2026-12-14T10:00:00"}
+ANSWERED = {"0": 1, "1": 0}
+
+
+def reason(day_id, prog, brow):
+    days = fake_days()
+    return fde.lock_reason(days[day_id], days, prog, brow)
+
+
+def test_day_one_is_always_open():
+    assert reason("w1d1", progress(), browser()) is None
+
+
+def test_next_day_locks_until_the_lab_passes_and_the_quiz_is_answered():
+    text = reason("w1d2", progress(), browser())
+    assert "Day 2 is locked" in text
+    assert "pass its lab tests" in text and "answer every quiz question" in text
+    assert reason("w1d2", progress(w1d1=PASSED), browser()) is not None
+    assert reason("w1d2", progress(), browser({"w1d1": ANSWERED})) is not None
+    assert reason("w1d2", progress(w1d1=PASSED), browser({"w1d1": ANSWERED})) is None
+
+
+def test_the_reason_names_the_first_incomplete_day():
+    text = reason("w1d3", progress(), browser())
+    assert "opens when day 2 is complete" in text
+    assert "Day 1 isn't complete yet" in text
+
+
+def test_the_reason_reports_test_and_answer_counts():
+    failing = {"status": "in_progress", "passed": 3, "total": 8}
+    text = reason("w1d2", progress(w1d1=failing), browser({"w1d1": {"0": 1}}))
+    assert "3 of 8 pass" in text and "1 of 2 answered" in text
+
+
+def test_clearing_a_finished_quiz_keeps_later_days_open():
+    cleared = browser(quiz={}, done={"w1d1": True})
+    assert reason("w1d2", progress(w1d1=PASSED), cleared) is None
+
+
+def test_a_lab_that_passed_once_keeps_later_days_open_after_it_breaks():
+    broken = {"status": "in_progress", "passed": 2, "total": 4, "first_passed": "2026-12-14T10:00:00"}
+    assert reason("w1d2", progress(w1d1=broken), browser({"w1d1": ANSWERED})) is None
+
+
+def test_a_lab_that_never_passed_keeps_the_next_day_locked():
+    never = {"status": "in_progress", "passed": 3, "total": 4}
+    assert reason("w1d2", progress(w1d1=never), browser({"w1d1": ANSWERED})) is not None
+
+
+def test_a_day_without_a_lab_needs_only_its_quiz():
+    prog = progress(w1d1=PASSED, w1d2=PASSED)
+    answers = {"w1d1": ANSWERED, "w1d2": ANSWERED}
+    days = fake_days()
+    days["w1d4"] = {"id": "w1d4", "day_number": 4, "quiz": []}
+    assert fde.lock_reason(days["w1d4"], days, prog, browser(answers)) is not None
+    answers["w1d3"] = {"0": 0}
+    assert fde.lock_reason(days["w1d4"], days, prog, browser(answers)) is None
+
+
+def test_missing_or_damaged_state_file_counts_as_no_answers(tmp_path, monkeypatch):
+    monkeypatch.setattr(fde, "STATE_FILE", str(tmp_path / "state.json"))
+    assert fde.load_browser_state() == {"quiz": {}, "quizDone": {}}
+    (tmp_path / "state.json").write_text("not json")
+    assert fde.load_browser_state() == {"quiz": {}, "quizDone": {}}
+    (tmp_path / "state.json").write_text(json.dumps({"quiz": {"w1d1": ANSWERED}, "quizDone": {"w1d1": True}}))
+    assert fde.load_browser_state() == {"quiz": {"w1d1": ANSWERED}, "quizDone": {"w1d1": True}}
+
+
+# ---------------------------------------------------------------------------
+# Schedule
+
+
+def test_a_long_day_spans_two_sessions_and_short_days_share_one(monkeypatch):
+    days = {
+        "a": {"id": "a", "day_number": 1, "hours": 6},
+        "b": {"id": "b", "day_number": 2, "hours": 1},
+        "c": {"id": "c", "day_number": 3, "hours": 1},
+    }
+    monkeypatch.setattr(fde, "load_days", lambda: days)
+    # Monday 14 December 2026, 4 hours a day, weekdays only.
+    plan = {"start": "2026-12-14", "hours": 4, "study_days": [False, True, True, True, True, True, False]}
+    s = fde.schedule(plan)
+    monday, tuesday = datetime.date(2026, 12, 14), datetime.date(2026, 12, 15)
+    assert s[1] == (monday, tuesday)
+    assert s[2] == (tuesday, tuesday)
+    assert s[3] == (tuesday, tuesday)
+
+
+def test_the_schedule_skips_days_you_dont_study(monkeypatch):
+    monkeypatch.setattr(fde, "load_days", lambda: {"a": {"id": "a", "day_number": 1, "hours": 2}})
+    # Saturday start, weekdays only: the first session is Monday.
+    plan = {"start": "2026-12-12", "hours": 4, "study_days": [False, True, True, True, True, True, False]}
+    assert fde.schedule(plan)[1] == (datetime.date(2026, 12, 14),) * 2
+
+
+# ---------------------------------------------------------------------------
+# fde.py and dashboard/logic.js agree
+
+
+def parity_cases():
+    days = fde.load_days()
+    order = sorted(days.values(), key=lambda d: d["day_number"])
+    plans = []
+    for start in ("2026-12-14", "2027-03-25", "2027-10-29"):  # The last two cross clock changes.
+        for hours in (1.5, 4, 6, 7, 24):
+            for study in ([0, 1, 1, 1, 1, 1, 0], [1, 0, 1, 0, 1, 0, 1], [1] * 7):
+                plans.append({"start": start, "hours": hours, "study_days": [bool(x) for x in study]})
+    progresses = []
+    for k in range(0, len(order) + 1, 3):
+        labs, quiz, done = {}, {}, {}
+        for i, d in enumerate(order[:k]):
+            if d.get("lab"):
+                # Alternate between passing now and having passed before.
+                labs[d["lab"]["id"]] = ({"status": "passed", "passed": 1, "total": 1} if i % 2 else
+                                        {"status": "in_progress", "passed": 0, "total": 1, "first_passed": "x"})
+            answers = {str(j): 0 for j in range(len(d.get("quiz") or []))}
+            if i % 3 == 2:
+                done[d["id"]] = True  # Answered once, then cleared.
+            else:
+                quiz[d["id"]] = answers
+        if k < len(order) and order[k].get("lab"):
+            labs[order[k]["lab"]["id"]] = {"status": "in_progress", "passed": 1, "total": 3}
+        progresses.append({"labs": labs, "quiz": quiz, "quizDone": done})
+    return list(days.values()), plans, progresses
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js isn't installed")
+def test_python_and_javascript_agree_on_schedules_and_locks(tmp_path):
+    days, plans, progresses = parity_cases()
+    case_file = tmp_path / "cases.json"
+    case_file.write_text(json.dumps({"days": days, "plans": plans, "progress": progresses}))
+    out = subprocess.run(["node", os.path.join(ROOT, "tests", "parity.js"), str(case_file)],
+                         capture_output=True, text=True, check=True)
+    js = json.loads(out.stdout)
+
+    by_id = {d["id"]: d for d in days}
+    for plan, js_schedule in zip(plans, js["schedules"]):
+        py = {str(n): [a.isoformat(), b.isoformat()] for n, (a, b) in fde.schedule(plan).items()}
+        assert py == js_schedule, plan
+
+    for p, js_blockers in zip(progresses, js["blockers"]):
+        brow = {"quiz": p["quiz"], "quizDone": p["quizDone"]}
+        prog = {"labs": p["labs"]}
+        for d in days:
+            b = fde.first_blocker(d["day_number"], by_id, prog, brow)
+            assert (b["day_number"] if b else None) == js_blockers[str(d["day_number"])], (d["id"], p)
+
+
+# ---------------------------------------------------------------------------
+# Local server
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    """Starts the dashboard server on a free port, writing to a temporary progress folder."""
+    monkeypatch.setattr(fde, "PROGRESS_DIR", str(tmp_path))
+    monkeypatch.setattr(fde, "PROGRESS_FILE", str(tmp_path / "progress.json"))
+    monkeypatch.setattr(fde, "PLAN_FILE", str(tmp_path / "plan.json"))
+    monkeypatch.setattr(fde, "STATE_FILE", str(tmp_path / "state.json"))
+    httpd, _ = fde.make_server(["0"])
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    yield httpd.server_address[1], tmp_path
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def request(port, method, path, body=None, headers=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    sent = {"Host": "localhost:%d" % port}
+    if body is not None:
+        sent["Content-Type"] = "application/json"
+    sent.update(headers or {})
+    conn.request(method, path, body=json.dumps(body) if body is not None else None, headers=sent)
+    status = conn.getresponse().status
+    conn.close()
+    return status
+
+
+PLAN = {"name": "Test", "start": "2026-12-14", "deadline": "2027-01-17",
+        "study_days": [False, True, True, True, True, True, False], "hours": 6, "weeks": 5}
+
+
+def test_server_saves_a_valid_plan(server):
+    port, folder = server
+    assert request(port, "POST", "/api/plan", PLAN) == 204
+    assert json.loads((folder / "plan.json").read_text())["name"] == "Test"
+
+
+@pytest.mark.parametrize("change", [{"name": "  "}, {"study_days": [False] * 7}, {"start": "14/12/2026"}])
+def test_server_rejects_an_invalid_plan(server, change):
+    port, _ = server
+    assert request(port, "POST", "/api/plan", dict(PLAN, **change)) == 400
+
+
+def test_server_keeps_the_newer_copy_of_browser_progress(server):
+    port, folder = server
+    assert request(port, "POST", "/api/state", {"updated": 2000, "quiz": {"w1d1": {"0": 1}}}) == 204
+    assert request(port, "POST", "/api/state", {"updated": 1000, "quiz": {}}) == 409
+    assert json.loads((folder / "state.json").read_text())["updated"] == 2000
+    assert request(port, "POST", "/api/state", {"updated": 3000, "quiz": {}}) == 204
+
+
+def test_server_refuses_writes_from_other_sites(server):
+    port, folder = server
+    assert request(port, "POST", "/api/state", {"updated": 1}, {"Origin": "https://example.com"}) == 403
+    assert request(port, "POST", "/api/state", {"updated": 1}, {"Origin": "http://localhost:%d" % port}) == 204
+    assert not (folder / "plan.json").exists()
+
+
+def test_server_refuses_writes_that_arent_json(server):
+    port, _ = server
+    # An HTML form on another site can only send form or text content types.
+    assert request(port, "POST", "/api/state", {"updated": 1}, {"Content-Type": "text/plain"}) == 415
+
+
+def test_server_refuses_requests_for_other_host_names(server):
+    port, _ = server
+    # A site whose DNS name points at 127.0.0.1 still sends its own name as Host.
+    assert request(port, "GET", "/api/status", headers={"Host": "attacker.example:%d" % port}) == 403
+    assert request(port, "GET", "/api/status") == 200
+    assert request(port, "GET", "/api/status", headers={"Host": "127.0.0.1:%d" % port}) == 200

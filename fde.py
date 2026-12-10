@@ -11,7 +11,7 @@ Usage:
     python3 fde.py status               Run every lab, record results, and compare with the calendar.
     python3 fde.py watch [id]           Rerun a lab's tests each time you save a file in it.
     python3 fde.py serve [port]         Serve the dashboard at http://localhost:8021.
-    python3 fde.py verify               Check that every reference solution passes (environment self-test).
+    python3 fde.py verify               Check every reference solution and the dashboard's rules (environment self-test).
     python3 fde.py log "note"           Add a dated note to progress/journal.md.
 
 Standard library only. Python 3.9 or later.
@@ -184,56 +184,75 @@ def program_day(progress, today=None):
     return (today - datetime.date.fromisoformat(start)).days + 1
 
 
-def load_quiz_answers():
-    """Returns {day_id: {question_index: answer}} from the dashboard's saved state."""
+def load_browser_state():
+    """Returns the quiz parts of the dashboard's saved state: current answers,
+    {day_id: {question_index: answer}}, and the days whose quiz was ever fully
+    answered, {day_id: True}."""
     try:
         with open(STATE_FILE) as f:
-            quiz = json.load(f).get("quiz")
-        return quiz if isinstance(quiz, dict) else {}
+            state = json.load(f)
+        quiz, done = state.get("quiz"), state.get("quizDone")
     except (OSError, ValueError, AttributeError):
-        return {}
+        quiz, done = {}, {}
+    return {"quiz": quiz if isinstance(quiz, dict) else {},
+            "quizDone": done if isinstance(done, dict) else {}}
 
 
 # ---------------------------------------------------------------------------
 # Progression
 #
-# A day qualifies when its lab tests pass (if it has a lab) and every quiz
-# question is answered. Day N opens when every day before it qualifies. The
-# dashboard applies the same rule in app.js.
+# A day qualifies once its lab has ever passed (if it has a lab) and its quiz
+# has ever been fully answered, so retrying a quiz or breaking a passing lab
+# doesn't lock later days again. Day N opens when every day before it
+# qualifies. dashboard/logic.js has the same rule, and tests/test_fde.py checks
+# that the two agree.
 
 
-def day_gaps(day, progress, quiz):
-    """Returns what's left before a day qualifies, as phrases. Empty means it qualifies."""
+def day_gaps(day, progress, browser):
+    """Returns what's left before a day qualifies, as dicts. Empty means it qualifies."""
     gaps = []
     lab = day.get("lab")
     if lab:
         entry = progress["labs"].get(lab["id"], {})
-        if entry.get("status") != "passed":
-            gaps.append("pass its lab tests" + (
-                " (%d of %d pass)" % (entry["passed"], entry["total"]) if entry.get("total") else ""))
+        if not (entry.get("status") == "passed" or entry.get("first_passed")):
+            gaps.append({"kind": "lab", "passed": entry.get("passed", 0), "total": entry.get("total", 0)})
     total = len(day.get("quiz") or [])
-    answered = len(quiz.get(day["id"]) or {})
-    if answered < total:
-        gaps.append("answer every quiz question in the dashboard (%d of %d answered)" % (answered, total))
+    answered = len(browser["quiz"].get(day["id"]) or {})
+    if answered < total and not browser["quizDone"].get(day["id"]):
+        gaps.append({"kind": "quiz", "answered": answered, "total": total})
     return gaps
 
 
-def lock_reason(day, days=None, progress=None, quiz=None):
-    """Returns why a day is locked, or None if it's open."""
-    days = days if days is not None else load_days()
-    progress = progress if progress is not None else load_progress()
-    quiz = quiz if quiz is not None else load_quiz_answers()
-    n = day["day_number"]
+def gap_text(gap):
+    if gap["kind"] == "lab":
+        return "pass its lab tests" + (" (%d of %d pass)" % (gap["passed"], gap["total"]) if gap["total"] else "")
+    return "answer every quiz question in the dashboard (%d of %d answered)" % (gap["answered"], gap["total"])
+
+
+def first_blocker(n, days, progress, browser):
+    """Returns the first day before day n that doesn't qualify, or None if day n is open."""
     for earlier in sorted(days.values(), key=lambda d: d["day_number"]):
         if earlier["day_number"] >= n:
             break
-        gaps = day_gaps(earlier, progress, quiz)
-        if gaps:
-            text = "Day %d is locked. It opens when day %d is complete." % (n, n - 1)
-            if earlier["day_number"] != n - 1:
-                text += " Day %d isn't complete yet." % earlier["day_number"]
-            return text + " To finish day %d, %s." % (earlier["day_number"], " and ".join(gaps))
+        if day_gaps(earlier, progress, browser):
+            return earlier
     return None
+
+
+def lock_reason(day, days=None, progress=None, browser=None):
+    """Returns why a day is locked, or None if it's open."""
+    days = days if days is not None else load_days()
+    progress = progress if progress is not None else load_progress()
+    browser = browser if browser is not None else load_browser_state()
+    n = day["day_number"]
+    blocker = first_blocker(n, days, progress, browser)
+    if blocker is None:
+        return None
+    text = "Day %d is locked. It opens when day %d is complete." % (n, n - 1)
+    if blocker["day_number"] != n - 1:
+        text += " Day %d isn't complete yet." % blocker["day_number"]
+    gaps = day_gaps(blocker, progress, browser)
+    return text + " To finish day %d, %s." % (blocker["day_number"], " and ".join(gap_text(g) for g in gaps))
 
 
 def next_day_note(lab_id, progress):
@@ -569,6 +588,28 @@ def cmd_watch(args):
     return 0
 
 
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def is_local(value, port, url=False):
+    """True if a Host header (or, with url=True, an Origin URL) names this machine on port.
+
+    The server only answers requests addressed to localhost, which stops a web
+    page from reaching it through a DNS name that points at 127.0.0.1.
+    """
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(value if url else "//" + value)
+        if parts.hostname not in LOCAL_HOSTS:
+            return False
+        if url:
+            # An Origin with no port means the default, port 80.
+            return (parts.port or 80) == port
+        return parts.port in (port, None)
+    except ValueError:
+        return False
+
+
 def make_server(args, watching=False):
     """Returns (httpd, url) on the first free port, or (None, None).
 
@@ -593,7 +634,38 @@ def make_server(args, watching=False):
         def log_message(self, *a):
             pass
 
+        def refuse_foreign_host(self):
+            if is_local(self.headers.get("Host", ""), self.server.server_address[1]):
+                return False
+            self.send_error(403, "Use http://localhost to open the dashboard")
+            return True
+
+        def refuse_foreign_write(self):
+            """Refuses a write that a browser page from another site could have sent.
+
+            Another site can submit a form here, but a form can't send JSON, and
+            a script can't send JSON across sites without the server's consent,
+            which this server never gives. Browsers also name the sending page
+            in Origin, which must be this dashboard.
+            """
+            if self.refuse_foreign_host():
+                return True
+            origin = self.headers.get("Origin")
+            if origin is not None and not is_local(origin, self.server.server_address[1], url=True):
+                self.send_error(403, "Writes are accepted only from the dashboard")
+                return True
+            if self.headers.get_content_type() != "application/json":
+                self.send_error(415, "Send JSON")
+                return True
+            return False
+
+        def do_HEAD(self):
+            if not self.refuse_foreign_host():
+                http.server.SimpleHTTPRequestHandler.do_HEAD(self)
+
         def do_GET(self):
+            if self.refuse_foreign_host():
+                return
             if self.path != "/api/status":
                 http.server.SimpleHTTPRequestHandler.do_GET(self)
                 return
@@ -606,6 +678,8 @@ def make_server(args, watching=False):
 
         def do_POST(self):
             # The dashboard writes two files: your study plan and your browser progress.
+            if self.refuse_foreign_write():
+                return
             if self.path == "/api/plan":
                 self.save_plan()
             elif self.path == "/api/state":
@@ -767,6 +841,14 @@ def cmd_verify(args):
         except (OSError, ValueError) as exc:
             ok = False
             print("week%d.json  %s %s" % (n, red("problem:"), exc))
+    # The rules the dashboard and fde.py share: day locks, the schedule, and the server.
+    proc = subprocess.run([sys.executable, "-m", "pytest", os.path.join(ROOT, "tests"), "-p", "no:cacheprovider"],
+                          cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    summary = proc.stdout.decode("utf-8", "replace").strip().splitlines()
+    print("rules tests %s %s" % (green("ok  ") if proc.returncode == 0 else red("FAIL"), summary[-1] if summary else ""))
+    if proc.returncode != 0:
+        ok = False
+        print(dim("       Run python3 -m pytest tests for details."))
     print(green("Environment OK.") if ok else red("Environment has problems (see above)."))
     return 0 if ok else 1
 
