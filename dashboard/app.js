@@ -527,8 +527,8 @@
     }).join("");
 
     return UI.sectionHeader("Curriculum", chips) +
-      '<div class="week-top">' + hero + aside + "</div>" +
-      '<div class="day-grid">' + cards + "</div>";
+      // The day cards sit under the header, beside the week panel, so a long panel leaves no gap above them.
+      '<div class="week-top"><div class="week-main">' + hero + '<div class="day-grid">' + cards + "</div></div>" + aside + "</div>";
   }
 
   // ---------------------------------------------------------------- day

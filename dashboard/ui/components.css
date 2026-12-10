@@ -184,11 +184,20 @@
   .shell { grid-template-columns: 1fr; padding: 0 0 84px; }
   .canvas { border-radius: 0 0 var(--r-card) var(--r-card); padding: var(--s5) var(--s4); }
   .rail { position: fixed; inset: auto 0 0 0; z-index: 10; flex-direction: row; justify-content: space-around; padding: var(--s2); background: var(--frame); }
+  /* Seven icons must fit a 360 px phone, so the gaps come from space-around, not fixed spacing. */
+  .rail, .rail-group { gap: 0; }
   .rail-group { flex-direction: row; }
   .rail-group + .rail-group { margin-top: 0; }
   .rail-spacer, .rail .rail-utility[title="How it works"] { display: none; }
   .rail-group:first-child { flex: 1; justify-content: space-around; }
-  .rail a { width: 48px; height: 48px; }
+  .rail a { width: 44px; height: 44px; }
+  .rail-group:last-child { flex: none; }
+  /* Long tags, such as exam task names, wrap instead of widening the page. */
+  .tag { white-space: normal; max-width: 100%; }
+  .data .tag, .lessons .tag { white-space: nowrap; }
+  /* Two stat tiles a row: one a row pushes the rest of the page far down. */
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+  .stat b { font-size: 28px; }
   .cards { grid-template-columns: 1fr; }
   .user div { display: none; }
   .brand-mark { width: 36px; }
