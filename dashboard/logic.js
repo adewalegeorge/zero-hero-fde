@@ -16,19 +16,21 @@
   // Spreads program days over the study sessions in order. Each day takes its
   // hours out of your sessions, so a long day can span two sessions and short
   // days can share one. days must be sorted by day_number. Returns
-  // {day_number: {start, end}} with Date values.
+  // {day_number: {start, end, sessions}} with Date values, where sessions
+  // lists the {date, hours} each study session gives the day.
   function buildSchedule(days, p) {
     var out = {}, cur = parseDay(p.start), left = +p.hours, guard = 0;
     function nextStudy(d) { while (!p.study_days[d.getDay()] && guard++ < 4000) d = addDays(d, 1); return d; }
     cur = nextStudy(cur);
     days.forEach(function (d) {
-      var need = d.hours || 6, first = null;
+      var need = d.hours || 6, first = null, sessions = [];
       while (need > 1e-9 && guard++ < 4000) {
         if (left <= 1e-9) { cur = nextStudy(addDays(cur, 1)); left = +p.hours; }
         if (!first) first = cur;
         var take = Math.min(need, left); need -= take; left -= take;
+        sessions.push({ date: cur, hours: take });
       }
-      out[d.day_number] = { start: first, end: cur };
+      out[d.day_number] = { start: first, end: cur, sessions: sessions };
     });
     return out;
   }

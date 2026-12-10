@@ -36,6 +36,7 @@ JOURNAL_FILE = os.path.join(PROGRESS_DIR, "journal.md")
 PLAN_FILE = os.path.join(PROGRESS_DIR, "plan.json")
 STATE_FILE = os.path.join(PROGRESS_DIR, "state.json")
 STATE_MAX_BYTES = 5 * 1024 * 1024
+JOURNAL_MAX_CHARS = 2000
 TOTAL_DAYS = 21
 
 USE_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
@@ -147,11 +148,10 @@ def schedule(plan):
 
     Program days run in order. Each one takes its planned hours out of your study
     sessions, so a long day can span two sessions and short days can share one.
-    The dashboard runs the same allocation in app.js.
+    The dashboard runs the same allocation in dashboard/logic.js.
     """
     hours = float(plan["hours"])
-    # The plan uses JavaScript weekday numbers: 0 is Sunday.
-    studies = lambda d: plan["study_days"][(d.weekday() + 1) % 7]
+    studies = lambda d: study_day(plan, d)
     cur = datetime.date.fromisoformat(plan["start"])
     while not studies(cur):
         cur += datetime.timedelta(days=1)
@@ -182,6 +182,58 @@ def program_day(progress, today=None):
     if not start:
         return None
     return (today - datetime.date.fromisoformat(start)).days + 1
+
+
+def study_day(plan, date):
+    """Whether date is one of the plan's study days. The plan uses JavaScript
+    weekday numbers: 0 is Sunday."""
+    return bool(plan["study_days"][(date.weekday() + 1) % 7])
+
+
+def plan_today(today=None):
+    """Returns where today falls in your saved plan, or None without a plan:
+    {"start": first session, "on": day numbers with a session today,
+    "next": the first day that ends after today, or None, and "next_date": its
+    next session}. "on" is empty before the start
+    date, on days off, and after the plan ends."""
+    plan = load_plan()
+    if not plan:
+        return None
+    today = today or datetime.date.today()
+    sched = schedule(plan)
+    nums = sorted(sched)
+    # A day that started before today and continues after it is still next.
+    nxt = next((n for n in nums if sched[n][1] > today), None)
+    next_date = None
+    if nxt:
+        next_date = today + datetime.timedelta(days=1)
+        while next_date < sched[nxt][0] or not study_day(plan, next_date):
+            next_date += datetime.timedelta(days=1)
+    return {
+        "start": sched[nums[0]][0],
+        # A day that spans a weekend isn't due on the days you don't study.
+        "on": [n for n in nums if sched[n][0] <= today <= sched[n][1]] if study_day(plan, today) else [],
+        "next": nxt,
+        "next_date": next_date,
+    }
+
+
+def day_to_show(progress, today=None):
+    """Returns the day number to show as today's work, and a note when no
+    session falls today: before your start date, show day 1; on a day off,
+    show the next session's day."""
+    n = max(1, min(program_day(progress, today) or 1, TOTAL_DAYS))
+    at = plan_today(today)
+    if not at:
+        return n, None
+    if at["on"]:
+        return at["on"][0], None
+    if not at["next"]:
+        return n, None
+    when = at["next_date"].strftime("%a %d %b")
+    if at["next"] == 1:
+        return 1, "Your plan starts on %s. Here's day 1 so you can get ready." % when
+    return at["next"], "No session today. Your next session is on %s, for day %d." % (when, at["next"])
 
 
 def load_browser_state():
@@ -410,7 +462,9 @@ def cmd_today(args):
     if n is None:
         print("No start date yet. Run: python3 fde.py start")
         return 1
-    n = max(1, min(n, TOTAL_DAYS))
+    n, note = day_to_show(progress)
+    if note:
+        print(yellow(note))
     days = load_days()
     match = [d for d in days.values() if d.get("day_number") == n]
     if not match:
@@ -503,15 +557,18 @@ def cmd_status(args):
     if n is None:
         print(yellow("No start date set, so there's no schedule to compare with. Run: python3 fde.py start"))
         return 0
-    if n < 1:
-        print("Your program starts in %d day(s)." % (1 - n))
+    at = plan_today()
+    if n < 1 or (at and datetime.date.today() < at["start"]):
+        start = at["start"] if at else datetime.date.fromisoformat(progress["start_date"])
+        print("Your plan starts on %s with day 1. Run: python3 fde.py today" % start.strftime("%a %d %b %Y"))
         return 0
     shown = min(n, TOTAL_DAYS)
+    started = at["start"].isoformat() if at else progress["start_date"]
     due = [l for l in labs if day_number(l) < n]
     done_due = [l for l in due if progress["labs"][l]["status"] == "passed"]
     behind = [l for l in due if progress["labs"][l]["status"] != "passed"]
     ahead = [l for l in labs if day_number(l) >= n and progress["labs"][l]["status"] == "passed"]
-    print("Program day %s of %d (started %s)." % (bold(str(shown)), TOTAL_DAYS, progress["start_date"]))
+    print("Program day %s of %d (started %s)." % (bold(str(shown)), TOTAL_DAYS, started))
     if behind:
         print(red("Behind schedule: %d lab(s) were due before today: %s" % (len(behind), ", ".join(behind))))
         print("Catch-up tip: do the oldest lab first. Each one builds on the last.")
@@ -519,9 +576,16 @@ def cmd_status(args):
         print(green("On track: %d of %d labs due before today are complete." % (len(done_due), len(due))))
     if ahead:
         print(green("Ahead of schedule on: %s" % ", ".join(ahead)))
-    today = [d for d in days.values() if d.get("day_number") == shown]
-    if today:
-        print("Today: %s (%s). Run: python3 fde.py today" % (bold(today[0]["title"]), today[0]["id"]))
+    by_number = {d.get("day_number"): d for d in days.values()}
+    if at and not at["on"]:
+        if at["next"] and at["next"] in by_number:
+            d = by_number[at["next"]]
+            print("No session today. Next session %s: %s (%s)." % (
+                at["next_date"].strftime("%a %d %b"), bold(d["title"]), d["id"]))
+        return 0
+    for num in (at["on"] if at else [shown]):
+        if num in by_number:
+            print("Today: %s (%s). Run: python3 fde.py today" % (bold(by_number[num]["title"]), by_number[num]["id"]))
     return 0
 
 
@@ -610,6 +674,24 @@ def is_local(value, port, url=False):
         return False
 
 
+def app_version(root=None):
+    """Returns a short fingerprint of the dashboard and curriculum files. It
+    changes when any of them changes, for example after git pull, so an open
+    dashboard can tell that it's out of date."""
+    import hashlib
+
+    root = root or ROOT
+    digest = hashlib.sha1()
+    for pattern in ("dashboard/*.*", "dashboard/ui/*.*", "curriculum/*.json"):
+        for path in sorted(glob.glob(os.path.join(root, pattern))):
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            digest.update(("%s %d %d\n" % (os.path.relpath(path, root), st.st_mtime_ns, st.st_size)).encode("utf-8"))
+    return digest.hexdigest()[:12]
+
+
 def make_server(args, watching=False):
     """Returns (httpd, url) on the first free port, or (None, None).
 
@@ -669,7 +751,7 @@ def make_server(args, watching=False):
             if self.path != "/api/status":
                 http.server.SimpleHTTPRequestHandler.do_GET(self)
                 return
-            body = json.dumps({"watching": watching}).encode("utf-8")
+            body = json.dumps({"watching": watching, "version": app_version()}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
@@ -677,13 +759,16 @@ def make_server(args, watching=False):
             self.wfile.write(body)
 
         def do_POST(self):
-            # The dashboard writes two files: your study plan and your browser progress.
+            # The dashboard writes three files: your study plan, your browser
+            # progress, and your journal.
             if self.refuse_foreign_write():
                 return
             if self.path == "/api/plan":
                 self.save_plan()
             elif self.path == "/api/state":
                 self.save_state()
+            elif self.path == "/api/journal":
+                self.add_journal()
             else:
                 self.send_error(404)
 
@@ -717,6 +802,21 @@ def make_server(args, watching=False):
             with open(tmp, "w") as f:
                 json.dump(body, f, indent=2)
             os.replace(tmp, STATE_FILE)
+            self.send_response(204)
+            self.end_headers()
+
+        def add_journal(self):
+            length = int(self.headers.get("Content-Length", 0))
+            if length > 4 * JOURNAL_MAX_CHARS + 100:
+                self.send_error(413, "Entry too long")
+                return
+            try:
+                text = json.loads(self.rfile.read(length)).get("text")
+                if not isinstance(text, str) or not append_journal(text):
+                    raise ValueError("text")
+            except (ValueError, AttributeError):
+                self.send_error(400, "Write something first")
+                return
             self.send_response(204)
             self.end_headers()
 
@@ -787,7 +887,7 @@ def cmd_study(args):
     import threading
 
     progress = load_progress()
-    n = max(1, min(program_day(progress) or 1, TOTAL_DAYS))
+    n, note = day_to_show(progress)
     day = next((d for d in load_days().values() if d.get("day_number") == n), None)
 
     httpd, url = make_server(args, watching=True)
@@ -797,6 +897,8 @@ def cmd_study(args):
 
     print()
     print(bold("Day %d of %d" % (n, TOTAL_DAYS)) + ("  " + day["title"] if day else ""))
+    if note:
+        print(yellow(note))
     reason = day and lock_reason(day, progress=progress)
     if reason:
         print(yellow(reason))
@@ -853,21 +955,46 @@ def cmd_verify(args):
     return 0 if ok else 1
 
 
+def journal_text(text):
+    """Returns an entry as one line of at most JOURNAL_MAX_CHARS characters,
+    because each entry is one Markdown list item."""
+    return " ".join(str(text).split())[:JOURNAL_MAX_CHARS]
+
+
+def append_journal(text, now=None):
+    """Adds an entry to progress/journal.md under today's heading. The heading
+    is written once per date, with the program day when there is a schedule.
+    Returns False for an empty entry."""
+    text = journal_text(text)
+    if not text:
+        return False
+    now = now or datetime.datetime.now()
+    date = now.date().isoformat()
+    os.makedirs(PROGRESS_DIR, exist_ok=True)
+    try:
+        with open(JOURNAL_FILE) as f:
+            existing = f.read()
+    except OSError:
+        existing = ""
+    headings = [l for l in existing.splitlines() if l.startswith("## ")]
+    out = "" if existing else "# Learning journal\n\n"
+    if not (headings and headings[-1].startswith("## " + date)):
+        n = program_day(load_progress(), now.date())
+        out += "## %s%s\n\n" % (date, " (program day %d)" % n if n else "")
+        if existing:
+            out = "\n" + out
+    out += "- %s %s\n" % (now.strftime("%H:%M"), text)
+    if existing and not existing.endswith("\n"):
+        out = "\n" + out
+    with open(JOURNAL_FILE, "a") as f:
+        f.write(out)
+    return True
+
+
 def cmd_log(args):
-    if not args:
+    if not args or not append_journal(" ".join(args)):
         print('Usage: python3 fde.py log "What I learned today"')
         return 2
-    os.makedirs(PROGRESS_DIR, exist_ok=True)
-    progress = load_progress()
-    n = program_day(progress)
-    header = "## %s" % datetime.date.today().isoformat()
-    if n:
-        header += " (program day %d)" % n
-    new_file = not os.path.exists(JOURNAL_FILE)
-    with open(JOURNAL_FILE, "a") as f:
-        if new_file:
-            f.write("# Learning journal\n\n")
-        f.write("%s\n\n- %s %s\n\n" % (header, datetime.datetime.now().strftime("%H:%M"), " ".join(args)))
     print("Added to progress/journal.md")
     return 0
 

@@ -1,4 +1,4 @@
-"""Tests for the rules in fde.py: day locks, the schedule, and the local server.
+"""Tests for the rules in fde.py: day locks, the schedule, the journal, and the local server.
 
 They also check that fde.py and dashboard/logic.js agree, because the terminal
 and the dashboard must lock the same days and show the same dates.
@@ -137,6 +137,52 @@ def test_the_schedule_skips_days_you_dont_study(monkeypatch):
     assert fde.schedule(plan)[1] == (datetime.date(2026, 12, 14),) * 2
 
 
+@pytest.fixture
+def mon_wed_fri(monkeypatch):
+    """Days 1 to 3 on Monday 14, Wednesday 16, and Friday 18 December 2026."""
+    monkeypatch.setattr(fde, "load_days", fake_days)
+    plan = {"start": "2026-12-14", "hours": 6, "study_days": [False, True, False, True, False, True, False]}
+    monkeypatch.setattr(fde, "load_plan", lambda: plan)
+
+
+def on(day):
+    return datetime.date(2026, 12, day)
+
+
+def test_nothing_is_due_before_the_start_date(mon_wed_fri):
+    at = fde.plan_today(on(10))
+    assert at["on"] == [] and at["next"] == 1 and at["next_date"] == on(14)
+    n, note = fde.day_to_show({}, on(10))
+    assert n == 1 and "starts on Mon 14 Dec" in note
+
+
+def test_a_study_day_shows_its_own_day(mon_wed_fri):
+    assert fde.plan_today(on(16))["on"] == [2]
+    assert fde.day_to_show({}, on(16)) == (2, None)
+
+
+def test_a_day_off_points_to_the_next_session(mon_wed_fri):
+    assert fde.plan_today(on(15))["on"] == []
+    n, note = fde.day_to_show({}, on(15))
+    assert n == 2 and "Wed 16 Dec" in note
+
+
+def test_a_day_off_inside_a_long_day_has_no_session(monkeypatch):
+    monkeypatch.setattr(fde, "load_days", lambda: {"a": {"id": "a", "day_number": 1, "hours": 12}})
+    # Friday 18 and Monday 21 December 2026, 6 hours a day, weekdays only.
+    plan = {"start": "2026-12-18", "hours": 6, "study_days": [False, True, True, True, True, True, False]}
+    monkeypatch.setattr(fde, "load_plan", lambda: plan)
+    assert fde.plan_today(on(18))["on"] == [1]
+    saturday = fde.plan_today(on(19))
+    assert saturday["on"] == [] and saturday["next"] == 1 and saturday["next_date"] == on(21)
+    assert fde.plan_today(on(21))["on"] == [1]
+
+
+def test_nothing_is_due_today_after_the_plan_ends(mon_wed_fri):
+    at = fde.plan_today(on(21))
+    assert at["on"] == [] and at["next"] is None
+
+
 # ---------------------------------------------------------------------------
 # fde.py and dashboard/logic.js agree
 
@@ -182,12 +228,50 @@ def test_python_and_javascript_agree_on_schedules_and_locks(tmp_path):
         py = {str(n): [a.isoformat(), b.isoformat()] for n, (a, b) in fde.schedule(plan).items()}
         assert py == js_schedule, plan
 
+    # Each day's sessions add up to its hours, run from its start to its end,
+    # and fall only on study days.
+    hours = {d["day_number"]: float(d.get("hours", 6)) for d in days}
+    for plan, js_schedule, js_sessions in zip(plans, js["schedules"], js["sessions"]):
+        for n, parts in js_sessions.items():
+            assert abs(sum(h for _, h in parts) - hours[int(n)]) < 1e-6, (plan, n)
+            assert parts[0][0] == js_schedule[n][0] and parts[-1][0] == js_schedule[n][1], (plan, n)
+            assert all(fde.study_day(plan, datetime.date.fromisoformat(d)) for d, _ in parts), (plan, n)
+
     for p, js_blockers in zip(progresses, js["blockers"]):
         brow = {"quiz": p["quiz"], "quizDone": p["quizDone"]}
         prog = {"labs": p["labs"]}
         for d in days:
             b = fde.first_blocker(d["day_number"], by_id, prog, brow)
             assert (b["day_number"] if b else None) == js_blockers[str(d["day_number"])], (d["id"], p)
+
+
+# ---------------------------------------------------------------------------
+# Journal
+
+
+@pytest.fixture
+def journal(tmp_path, monkeypatch):
+    monkeypatch.setattr(fde, "PROGRESS_DIR", str(tmp_path))
+    monkeypatch.setattr(fde, "PROGRESS_FILE", str(tmp_path / "progress.json"))
+    monkeypatch.setattr(fde, "JOURNAL_FILE", str(tmp_path / "journal.md"))
+    monkeypatch.setattr(fde, "load_plan", lambda: None)
+    return tmp_path / "journal.md"
+
+
+def test_journal_writes_each_date_heading_once(journal):
+    fde.append_journal("First", datetime.datetime(2026, 12, 14, 9, 5))
+    fde.append_journal("Second", datetime.datetime(2026, 12, 14, 17, 30))
+    fde.append_journal("Next day", datetime.datetime(2026, 12, 15, 8, 0))
+    assert journal.read_text() == (
+        "# Learning journal\n\n## 2026-12-14\n\n- 09:05 First\n- 17:30 Second\n\n"
+        "## 2026-12-15\n\n- 08:00 Next day\n")
+
+
+def test_journal_entries_are_one_line(journal):
+    fde.append_journal("  two\nlines  ", datetime.datetime(2026, 12, 14, 9, 0))
+    assert journal.read_text().endswith("- 09:00 two lines\n")
+    assert not fde.append_journal(" \n ")
+    assert len(fde.journal_text("x" * 5000)) == fde.JOURNAL_MAX_CHARS
 
 
 # ---------------------------------------------------------------------------
@@ -201,6 +285,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(fde, "PROGRESS_FILE", str(tmp_path / "progress.json"))
     monkeypatch.setattr(fde, "PLAN_FILE", str(tmp_path / "plan.json"))
     monkeypatch.setattr(fde, "STATE_FILE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(fde, "JOURNAL_FILE", str(tmp_path / "journal.md"))
     httpd, _ = fde.make_server(["0"])
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -264,3 +349,34 @@ def test_server_refuses_requests_for_other_host_names(server):
     assert request(port, "GET", "/api/status", headers={"Host": "attacker.example:%d" % port}) == 403
     assert request(port, "GET", "/api/status") == 200
     assert request(port, "GET", "/api/status", headers={"Host": "127.0.0.1:%d" % port}) == 200
+
+
+
+def test_server_adds_journal_entries(server):
+    port, folder = server
+    assert request(port, "POST", "/api/journal", {"text": "Learned about stop_reason"}) == 204
+    assert "Learned about stop_reason" in (folder / "journal.md").read_text()
+    assert request(port, "POST", "/api/journal", {"text": "   "}) == 400
+    assert request(port, "POST", "/api/journal", {"text": 5}) == 400
+    assert request(port, "POST", "/api/journal", ["text"]) == 400
+    assert request(port, "POST", "/api/journal", {"text": "x"}, {"Origin": "https://attacker.example"}) == 403
+
+
+def test_app_version_changes_when_a_dashboard_file_changes(tmp_path):
+    (tmp_path / "dashboard").mkdir()
+    (tmp_path / "curriculum").mkdir()
+    css = tmp_path / "dashboard" / "app.css"
+    css.write_text("a {}")
+    before = fde.app_version(str(tmp_path))
+    assert fde.app_version(str(tmp_path)) == before
+    css.write_text("a { color: red; }")
+    assert fde.app_version(str(tmp_path)) != before
+
+
+def test_server_reports_the_app_version(server):
+    port, _ = server
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request("GET", "/api/status", headers={"Host": "localhost:%d" % port})
+    body = json.loads(conn.getresponse().read())
+    conn.close()
+    assert body["version"] == fde.app_version() and body["watching"] is False

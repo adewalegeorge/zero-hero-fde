@@ -179,7 +179,8 @@ Split each overloaded page so that each screen answers one question.
 | `#/day/<id>/notes` | What did I learn? | Notes and a journal line |
 | `#/scenarios` | Can I handle a customer? | Scenario cards, then one scenario per screen |
 | `#/exam` | Am I ready? | Readiness by domain, then the timed exam on its own screen |
-| `#/progress` | How am I doing? | Stat tiles, lab table, activity chart |
+| `#/progress` | How am I doing? | Stat tiles, lab table, activity chart, and your journal with a form to add entries |
+| `#/review` | What did I get wrong? | Quiz and mock exam questions whose latest answer is wrong, grouped by exam domain, with a retry and the explanation |
 | `#/settings` | How do I set things up? | Display name, start date, export, import, reset |
 | `#/help` | How does this work? | Program rules, daily routine, Academy path |
 
@@ -215,9 +216,27 @@ line length of about 75 characters.
    title and Brief tab, with a lock and the reason. A week's scenarios open with
    its review day, and the mock exam opens after day 7.
 8. **Alerts.** The status chip lists days behind schedule, labs in progress, and
-   today's day.
+   the days with a session today. Before your start date, on days off, and
+   between sessions, it shows your next session instead. Before you start, the
+   chip reads "Starts" and the date.
 9. **Bookmarks.** You can star days and readings, and filter by bookmarks.
-10. **Settings.** Display name, start date, theme, export and import, and reset.
+10. **Review my mistakes.** Opened from Progress and the mock exam result. It
+    lists every day quiz and mock exam question whose latest answer is wrong,
+    grouped by exam domain. A day quiz question counts toward the domain of the
+    day's first exam task. You can retry each question in place; a correct
+    answer takes it off the list, and a wrong one opens the explanation.
+11. **Journal.** The Progress page lists `progress/journal.md` by date, newest
+    first, with each day's notes under its newest date. A form adds an entry
+    through `POST /api/journal`, which writes the same file as `fde.py log`.
+12. **Suggested time.** The Brief tab splits the day's hours: readings take
+    their listed minutes, the quiz about 2 minutes a question, notes 10 minutes,
+    and the lab, or review practice on review days, the rest. When a day spans
+    more than one study session, it shows what to do in each, with dates.
+13. **Update notice.** `GET /api/status` returns a fingerprint of the
+    dashboard and curriculum files. When it changes under an open page, for
+    example after `git pull`, a bar asks you to reload. It never reloads on its
+    own, so nothing you're typing is lost.
+14. **Settings.** Display name, start date, theme, export and import, and reset.
 
 ## Skills the work needs
 

@@ -30,8 +30,11 @@
   var serverStart = null; // Start date from progress.json, if set.
   var syncText = "";
   var watching = null;    // Whether the server also reruns tests on save; null if unknown.
+  var appVersion = null;  // The server's fingerprint of the dashboard and curriculum files at load.
   var examState = null;   // The mock exam in progress.
   var homeFilter = "all";
+  var reviewFilter = "all";
+  var reviewOpen = {}; // Mistake cards whose answer stays shown after a wrong retry.
   var plan = null;        // From progress/plan.json, written by the setup screen.
   var sched = null;       // Program day number -> {start, end} dates.
   var esc = UI.esc;
@@ -40,7 +43,7 @@
 
   function emptyState() {
     return { startDate: null, steps: {}, reads: {}, quiz: {}, scenarios: {}, exams: [],
-             examAnswers: {}, courses: {}, solutionsSeen: {}, notes: {}, visited: {},
+             examAnswers: {}, examPicks: {}, courses: {}, solutionsSeen: {}, notes: {}, visited: {},
              bookmarks: {}, settings: { name: "" }, quizDone: {}, updated: 0 };
   }
   function loadState() {
@@ -133,10 +136,33 @@
     var today = midnight(new Date());
     return 1 + days.filter(function (d) { return sched[d.day_number].end < today; }).length;
   }
-  function todayNumber() {
-    var n = programDay();
-    return n == null ? null : Math.max(1, Math.min(n, TOTAL_DAYS));
+  // Days with a session today. Short days can share a session, so there can be
+  // more than one. Empty before your start date, on days off, and after the
+  // plan ends.
+  function scheduledToday() {
+    if (!sched) return [];
+    var today = midnight(new Date());
+    // A day that spans a weekend isn't due on the days you don't study.
+    if (plan && !plan.study_days[today.getDay()]) return [];
+    return days.filter(function (d) { var s = sched[d.day_number]; return s.start <= today && today <= s.end; });
   }
+  function todayNumber() {
+    var on = scheduledToday();
+    var d = on.filter(function (x) { return !dayDone(x); })[0] || on[0];
+    return d ? d.day_number : null;
+  }
+  // The first day that ends after today, and the date of its next session. A day
+  // that started before today and continues after it is still next.
+  function nextScheduled() {
+    if (!sched) return null;
+    var today = midnight(new Date());
+    var d = days.filter(function (x) { return sched[x.day_number].end > today; })[0];
+    if (!d) return null;
+    var on = addDays(today, 1);
+    while (on < sched[d.day_number].start || (plan && !plan.study_days[on.getDay()])) on = addDays(on, 1);
+    return { day: d, date: on };
+  }
+  function planNotStarted() { return !!sched && midnight(new Date()) < sched[1].start; }
   function dateForDay(n) {
     if (!sched || !sched[n]) return null;
     var a = sched[n].start, b = sched[n].end;
@@ -278,6 +304,7 @@
   }
   function scheduleStatus() {
     if (!sched) return { text: "No plan yet" };
+    if (planNotStarted()) return { text: "Starts " + fmt(sched[1].start) };
     var b = behindDays().length;
     if (b) return { text: b + (b === 1 ? " day" : " days") + " behind", variant: "warning" };
     if (days.every(qualified)) return { text: "All days complete", variant: "success" };
@@ -335,8 +362,15 @@
       var r = labStatus(d);
       out.push({ text: "Day " + d.day_number + " lab: " + r.passed + " of " + r.total + " tests pass", href: dayHref(d, "lab"), tag: UI.tag("In progress", "warning") });
     });
-    var t = days.filter(function (d) { return d.day_number === todayNumber(); })[0];
-    if (t && !dayDone(t)) out.push({ text: "Today: day " + t.day_number + ", " + t.title, href: dayHref(t, firstOpenTab(t)), tag: UI.tag("Due today", "blue") });
+    var due = scheduledToday().filter(function (d) { return !dayDone(d); });
+    due.forEach(function (t) {
+      out.push({ text: "Today: day " + t.day_number + ", " + t.title, href: dayHref(t, firstOpenTab(t)), tag: UI.tag("Due today", "blue") });
+    });
+    var nx = nextScheduled();
+    if (!due.length && nx) {
+      out.push({ text: (planNotStarted() ? "Your plan starts " : "Next session ") + fmt(nx.date) + ": day " + nx.day.day_number + ", " + nx.day.title,
+        href: dayHref(nx.day, firstOpenTab(nx.day)), tag: UI.tag("Upcoming") });
+    }
     return out;
   }
 
@@ -344,6 +378,7 @@
 
   function renderShell(view) {
     var w = view === "day" || view === "week";
+    if (view === "review") view = "progress";
     document.getElementById("rail").outerHTML = UI.rail([
       { href: "#/", icon: "grid", label: "Overview", current: view === "home" },
       { href: "#/week/" + ((nextDay("all") || {}).week || 1), icon: "folder", label: "Curriculum", current: w },
@@ -398,6 +433,7 @@
     else if (view === "exam") html = viewExam();
     else if (view === "references") html = viewReferences();
     else if (view === "progress") html = viewProgress();
+    else if (view === "review") html = viewReview();
     else if (view === "settings") html = viewSettings();
     else if (view === "help") html = viewHelp();
     else if (view === "welcome") html = viewWelcome();
@@ -407,6 +443,20 @@
     setSync();
     bind(view, parts);
     if (view === "references") loadReferencesMarkdown();
+    if (view === "progress") loadJournal();
+  }
+
+  // Re-renders after a tick, then puts focus and the scroll position back, so
+  // keyboard and screen reader users stay on the checkbox they changed.
+  function renderInPlace() {
+    var id = document.activeElement && document.activeElement.id;
+    var main = document.getElementById("main");
+    var y = window.scrollY, my = main ? main.scrollTop : 0;
+    render();
+    if (main) main.scrollTop = my;
+    window.scrollTo(0, y);
+    var el = id && document.getElementById(id);
+    if (el) el.focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------------- overview
@@ -585,11 +635,70 @@
     return '<div class="cols">' +
       '<section class="panel story"><div class="panel-head"><h2>The story</h2></div><dl><dt>Customer</dt><dd>' + rich(story.customer || "") +
       "</dd><dt>Situation</dt><dd>" + rich(story.situation || "") + "</dd><dt>The ask</dt><dd><strong>" + rich(story.ask || "") + "</strong></dd></dl></section>" +
-      '<div class="stack">' + UI.panel("Goals", list(d.goals)) +
+      '<div class="stack">' + UI.panel("Goals", list(d.goals)) + timePlanPanel(d) +
       UI.panel("Exam tasks", '<div class="row">' + ((d.exam_tasks || []).length ? d.exam_tasks.map(function (t) {
         return UI.tag("Task " + t + " · " + domainName(parseInt(String(t).split(".")[0], 10)));
       }).join("") : '<span class="muted">None for this day.</span>') + "</div>") +
       (locked ? "" : '<div class="row">' + UI.button("Start the readings", { href: dayHref(d, "learn"), icon: "arrow" }) + "</div>") + "</div></div>";
+  }
+
+  // A suggested split of the day's hours. Readings take their listed minutes,
+  // the quiz about 2 minutes a question, and notes 10 minutes; the lab, or the
+  // review practice on review days, gets the rest.
+  function timeBlocks(d) {
+    var blocks = (d.learn || []).map(function (r) { return { label: r.title, min: r.minutes || 15, tab: "learn" }; });
+    var quizN = (d.quiz || []).length;
+    var quiz = quizN ? Math.max(5, Math.round(quizN * 2 / 5) * 5) : 0, notes = 10;
+    var used = blocks.reduce(function (a, b) { return a + b.min; }, 0) + quiz + notes;
+    var rest = Math.max(30, Math.round((d.hours || 6) * 60) - used);
+    blocks.push(d.lab ? { label: d.type === "lab" ? "Lab" : d.type === "capstone" ? "Capstone lab" : "Scenario lab", min: rest, tab: "lab" } :
+      { label: "Review practice: the week's scenarios and a mock exam", min: rest, tab: "lab" });
+    if (quiz) blocks.push({ label: "Quiz (" + quizN + " questions)", min: quiz, tab: "quiz" });
+    blocks.push({ label: "Notes and a journal line", min: notes, tab: "notes" });
+    return blocks;
+  }
+  function fmtMinutes(m) {
+    m = Math.round(m);
+    var h = Math.floor(m / 60), r = m % 60;
+    return h ? h + " h" + (r ? " " + r + " min" : "") : r + " min";
+  }
+  // Fills each study session the day spans with blocks in order. A block that
+  // doesn't fit continues in the next session.
+  function timePlan(d) {
+    var s = sched && sched[d.day_number];
+    var sessions = s && s.sessions && s.sessions.length ? s.sessions : [{ date: null, hours: d.hours || 6 }];
+    var blocks = timeBlocks(d).map(function (b) { return Object.assign({}, b); });
+    var total = blocks.reduce(function (a, b) { return a + b.min; }, 0);
+    var planned = sessions.reduce(function (a, x) { return a + x.hours; }, 0) * 60;
+    var scale = total > planned ? planned / total : 1; // When readings run over, every block shrinks to fit.
+    var out = sessions.map(function (x) { return { date: x.date, hours: x.hours, items: [] }; });
+    var bi = 0, split = false;
+    out.forEach(function (sess, si) {
+      var left = sess.hours * 60;
+      while (bi < blocks.length && (left > 0.5 || si === out.length - 1)) {
+        var b = blocks[bi], want = b.min * scale;
+        var take = si === out.length - 1 ? want : Math.min(want, left);
+        var whole = take >= want - 0.5;
+        sess.items.push({ label: b.label, tab: b.tab, min: take, note: split ? (whole ? "continued" : "") : (whole ? "" : "continues next session") });
+        left -= take;
+        if (whole) { bi++; split = false; } else { b.min = (want - take) / scale; split = true; }
+      }
+    });
+    return out;
+  }
+  function timePlanPanel(d) {
+    var sessions = timePlan(d);
+    var many = sessions.length > 1;
+    var body = sessions.map(function (sess, i) {
+      var head = many ? '<h3>Session ' + (i + 1) + (sess.date ? ", " + esc(fmt(sess.date)) : "") + ' <span class="muted">· ' + fmtMinutes(sess.hours * 60) + "</span></h3>" : "";
+      return head + '<ol class="time-plan">' + sess.items.map(function (it) {
+        return '<li><span class="time-plan-label"><a href="' + dayHref(d, it.tab) + '">' + esc(it.label) + "</a>" + (it.note ? ' <span class="small muted">(' + it.note + ")</span>" : "") + "</span>" +
+          '<span class="time-plan-min">' + fmtMinutes(it.min) + "</span></li>";
+      }).join("") + "</ol>";
+    }).join("");
+    var intro = '<p class="small muted">' + (many ? "This day spans " + sessions.length + " study sessions in your plan. " : "") +
+      "A suggested split of about " + fmtMinutes((d.hours || 6) * 60) + ". Readings use their listed times; the lab gets the rest.</p>";
+    return UI.panel("Suggested time", intro + body);
   }
 
   function tabLearn(d) {
@@ -721,7 +830,7 @@
       '<div class="locked"><p>Write and score your own answer first.</p>' + UI.button("Show the model answer", { variant: my.answer ? "primary" : "ghost", attrs: { id: "reveal-model" } }) + "</div>";
     return '<div class="crumbs"><a href="#/scenarios">Scenarios</a> / ' + esc(s.id) + "</div>" +
       '<section class="hero" data-week="' + s.week + '"><div><div class="row">' + weekTag(s.week) + UI.tag(s.difficulty === "stretch" ? "Stretch" : "Core") + "</div><h1>" + esc(s.title) +
-      "</h1><p>" + rich(s.customer || "") + '</p></div><div class="hero-actions">' + UI.tag(sc.got + " of " + sc.max + " points", "ink") + "</div></section>" +
+      "</h1><p>" + rich(s.customer || "") + '</p></div><div class="hero-actions" id="scenario-score" aria-live="polite">' + UI.tag(sc.got + " of " + sc.max + " points", "ink") + "</div></section>" +
       '<div class="scenario-layout">' +
       '<div class="stack">' + UI.panel("Brief", '<div class="prose"><p>' + rich(s.brief) + "</p></div>") +
       UI.panel("Constraints", list(s.constraints)) + UI.panel("Your task", list(s.your_task)) + "</div>" +
@@ -803,7 +912,7 @@
       if (ok) correct++;
       by[q.domain] = by[q.domain] || { c: 0, t: 0 };
       by[q.domain].t++; if (ok) by[q.domain].c++;
-      if (e.answers[i] != null) state.examAnswers[q.qid] = ok;
+      if (e.answers[i] != null) { state.examAnswers[q.qid] = ok; state.examPicks[q.qid] = e.answers[i]; }
     });
     state.exams.push({ ts: Date.now(), total: e.qs.length, correct: correct, byDomain: by });
     save();
@@ -827,9 +936,94 @@
     return UI.sectionHeader("Mock exam result") + '<div class="exam-top">' +
       UI.panel("Score", '<div class="score">' + p + "%</div><p>" + e.correct + " of " + e.qs.length + " correct. " +
         (p >= 72 ? "That's at or above the passing line." : "The passing line is about 72%. Review the explanations, then revisit the matching days.") + "</p>" +
-        UI.button("New attempt", { attrs: { id: "exam-again" } })) +
+        '<div class="row">' + UI.button("New attempt", { attrs: { id: "exam-again" } }) +
+        UI.button("Review my mistakes", { variant: "ghost", href: "#/review" }) + "</div>") +
       UI.panel("By domain", doms) + "</div>" +
       '<h2 style="margin:var(--s6) 0 var(--s4)">Review every question</h2><div class="review-grid">' + review + "</div>";
+  }
+
+  // ---------------------------------------------------------------- mistakes
+
+  // The day's first exam task is its main topic, so a day quiz question counts
+  // toward that task's domain. Mock-exam questions name their own domain.
+  function leadDomain(d) {
+    var t = (d.exam_tasks || [])[0];
+    return t == null ? 0 : parseInt(String(t).split(".")[0], 10);
+  }
+  // Every question whose latest answer is wrong: day quiz answers you haven't
+  // cleared, and mock-exam questions you missed in your latest attempt with them.
+  function mistakes() {
+    var out = [];
+    days.forEach(function (d) {
+      (d.quiz || []).forEach(function (q, qi) {
+        var a = (state.quiz[d.id] || {})[qi];
+        if (a != null && a !== q.answer) {
+          out.push({ key: d.id + "-" + qi, kind: "quiz", day: d, qi: qi, q: q, pick: a, domain: leadDomain(d) });
+        }
+      });
+    });
+    allExamQuestions().forEach(function (q) {
+      if (state.examAnswers[q.qid] === false) {
+        var pick = state.examPicks[q.qid];
+        out.push({ key: q.qid, kind: "exam", q: q, pick: pick == null ? null : pick, domain: q.domain });
+      }
+    });
+    return out;
+  }
+  function mistakeCard(m) {
+    var q = m.q;
+    var source = m.kind === "quiz" ?
+      '<a class="tag" href="' + dayHref(m.day, "quiz") + '">Day ' + m.day.day_number + " quiz</a>" :
+      UI.tag("Mock exam") + (q.scenario ? UI.tag(q.scenario) : "");
+    var opts = q.options.map(function (o, oi) {
+      var id = "rv-" + m.key + "-" + oi;
+      return '<label class="opt" for="' + id + '"><input type="radio" name="rv-' + esc(m.key) + '" id="' + id + '" value="' + oi + '" data-retry="' + esc(m.key) + '">' +
+        "<span>" + rich(o) + (oi === m.pick ? " " + UI.tag("Your last answer", "danger") : "") + "</span></label>";
+    }).join("");
+    return '<div class="quiz-q mistake"><div class="row">' + source + "</div>" +
+      '<fieldset><legend>' + rich(q.q) + "</legend>" + opts + "</fieldset>" +
+      '<details class="answer"' + (reviewOpen[m.key] ? " open" : "") + "><summary>Show the answer</summary>" +
+      '<p class="small"><strong>Correct answer:</strong> ' + rich(q.options[q.answer]) + '</p><div class="why">' + rich(q.why || "") + "</div></details></div>";
+  }
+  function viewReview() {
+    var all = mistakes();
+    var head = UI.sectionHeader("Review my mistakes", UI.button("Back to progress", { variant: "ghost", href: "#/progress" }));
+    var intro = '<p class="muted prose">Every day quiz and mock exam question whose latest answer is wrong, grouped by exam domain. ' +
+      "Choose an answer to try again. A correct answer takes the question off this list.</p>";
+    if (!all.length) {
+      return head + intro + UI.emptyState("Nothing to review", "Questions you get wrong in day quizzes and mock exams appear here.");
+    }
+    var doms = (program.exam.domains || []).map(function (d) { return { n: d.n, name: d.n + ". " + d.name }; });
+    if (all.some(function (m) { return !doms.some(function (d) { return d.n === m.domain; }); })) doms.push({ n: 0, name: "Other questions" });
+    var count = function (n) { return all.filter(function (m) { return m.domain === n; }).length; };
+    if (reviewFilter !== "all" && !count(reviewFilter)) reviewFilter = "all";
+    var chips = UI.chipGroup([{ label: "All domains (" + all.length + ")", value: "all", pressed: reviewFilter === "all" }].concat(
+      doms.filter(function (d) { return count(d.n); }).map(function (d) {
+        return { label: "Domain " + (d.n || "other") + " (" + count(d.n) + ")", value: String(d.n), pressed: reviewFilter === d.n };
+      })), "Filter by domain");
+    var groups = doms.filter(function (d) { return count(d.n) && (reviewFilter === "all" || reviewFilter === d.n); }).map(function (d) {
+      var ms = all.filter(function (m) { return m.domain === d.n; });
+      return '<section class="mistake-group"><h2>' + esc(d.name) + ' <span class="muted">(' + ms.length + ")</span></h2>" +
+        '<div class="review-grid">' + ms.map(mistakeCard).join("") + "</div></section>";
+    }).join("");
+    return head + intro + chips + groups;
+  }
+  function retryMistake(key, pick) {
+    var m = mistakes().filter(function (x) { return x.key === key; })[0];
+    if (!m) return;
+    var ok = pick === m.q.answer;
+    if (m.kind === "quiz") {
+      state.quiz[m.day.id] = state.quiz[m.day.id] || {};
+      state.quiz[m.day.id][m.qi] = pick;
+      markQuizzesDone();
+    } else {
+      state.examAnswers[m.q.qid] = ok;
+      state.examPicks[m.q.qid] = pick;
+    }
+    if (ok) delete reviewOpen[key]; else reviewOpen[key] = true;
+    save();
+    toast(ok ? "Correct. That question is off your list." : "Not quite. Read the explanation, then try again.");
+    render();
   }
 
   // ---------------------------------------------------------------- references
@@ -883,7 +1077,8 @@
       return '<tr><td><a href="' + dayHref(d, "lab") + '">Day ' + d.day_number + "</a></td><td>" + esc(d.title) + "</td><td>" + (r.total ? r.passed + "/" + r.total : "—") + "</td><td>" + tag +
         "</td><td>" + esc(r.runs || 0) + "</td><td>" + esc(r.first_passed ? r.first_passed.replace("T", " ") : "—") + "</td></tr>";
     }).join("");
-    return UI.sectionHeader("Progress") +
+    var wrong = mistakes().length;
+    return UI.sectionHeader("Progress", UI.button(wrong ? "Review my mistakes (" + wrong + ")" : "Review my mistakes", { variant: "dark", href: "#/review" })) +
       '<div class="stats">' + UI.statTile(overall + "%", "Overall progress") +
         UI.statTile(days.filter(dayDone).length + " / " + days.length, "Days complete") +
         UI.statTile(passing + " / " + labs.length, "Labs passing") +
@@ -893,7 +1088,90 @@
       '<div class="progress-layout">' +
       UI.panel("Lab test results", '<div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Lab</th><th>Tests</th><th>Status</th><th>Runs</th><th>First passed</th></tr></thead><tbody>' +
         rows + '</tbody></table></div><p class="small muted">From <code>progress/progress.json</code>, written by <code>fde.py</code>.</p>') +
-      UI.panel("Activity", activityChart()) + "</div>";
+      UI.panel("Activity", activityChart()) + "</div>" +
+      '<div class="journal-layout">' +
+      UI.panel("Add to your journal", '<div class="field"><label for="journal-text">What did you learn, decide, or get stuck on?</label>' +
+        '<textarea id="journal-text" maxlength="2000" required aria-describedby="journal-text-error journal-text-hint"></textarea>' +
+        '<p class="field-error" id="journal-text-error" hidden></p>' +
+        '<p class="small muted" id="journal-text-hint">Saved to <code>progress/journal.md</code>, the same file <code>python3 fde.py log</code> writes. Each entry is one line, so line breaks become spaces.</p></div>' +
+        UI.button("Add entry", { attrs: { id: "journal-add" } })) +
+      UI.panel("Journal", '<div id="journal-list">' + journalList() + "</div>") + "</div>";
+  }
+
+  // ---------------------------------------------------------------- journal
+
+  var journalMd = null; // progress/journal.md, or "" when it doesn't exist yet.
+  function loadJournal() {
+    return fetch("../progress/journal.md", { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.text() : ""; })
+      .catch(function () { return null; })
+      .then(function (md) {
+        journalMd = md;
+        var el = document.getElementById("journal-list");
+        if (el) el.innerHTML = journalList();
+      });
+  }
+  // Reads the entries fde.py writes: "## 2026-12-14 (program day 1)" headings,
+  // then "- 09:05 text" items. Other lines, such as edits made by hand, join the
+  // entry above them.
+  function parseJournal(md) {
+    var groups = [], g = null;
+    (md || "").split("\n").forEach(function (line) {
+      var m;
+      if ((m = line.match(/^##\s+(\d{4}-\d{2}-\d{2})(?:.*program day (\d+))?/))) {
+        g = { date: m[1], day: m[2] ? parseInt(m[2], 10) : null, entries: [] };
+        groups.push(g);
+      } else if (g && (m = line.match(/^\s*[-*]\s+(?:(\d{1,2}:\d{2})\s+)?(.*)/))) {
+        g.entries.push({ time: m[1] || "", text: m[2] });
+      } else if (g && line.trim() && !/^#\s/.test(line)) {
+        if (g.entries.length) g.entries[g.entries.length - 1].text += " " + line.trim();
+        else g.entries.push({ time: "", text: line.trim() });
+      }
+    });
+    return groups;
+  }
+  // Journal dates and day notes in one list, newest first. A day's notes sit
+  // under its newest journal date, or under the day alone if it has none.
+  function journalList() {
+    if (journalMd === null) return '<p class="muted">Loading <code>progress/journal.md</code>...</p>';
+    var groups = parseJournal(journalMd);
+    days.forEach(function (d) {
+      var note = (state.notes[d.id] || "").trim();
+      if (!note) return;
+      var home = groups.filter(function (g) { return g.day === d.day_number; }).sort(function (a, b) { return b.date.localeCompare(a.date); })[0];
+      if (home) home.notes = note;
+      else groups.push({ date: null, day: d.day_number, entries: [], notes: note });
+    });
+    if (!groups.length) return UI.emptyState("No entries yet", "Add one here, or run python3 fde.py log \"What I learned today\".");
+    groups.sort(function (a, b) { return (b.date || "").localeCompare(a.date || "") || (b.day || 0) - (a.day || 0); });
+    return '<ol class="journal">' + groups.map(function (g) {
+      var d = days.filter(function (x) { return x.day_number === g.day; })[0];
+      var title = (g.date ? fmt(parseDay(g.date), true) : "Day notes") +
+        (d ? ' · <a href="' + dayHref(d, "notes") + '">Day ' + d.day_number + ", " + esc(d.title) + "</a>" : "");
+      return '<li><h3>' + title + "</h3>" +
+        (g.entries.length ? '<ul class="journal-entries">' + g.entries.map(function (e) {
+          return "<li>" + (e.time ? '<span class="journal-time">' + esc(e.time) + "</span> " : "") + rich(e.text) + "</li>";
+        }).join("") + "</ul>" : "") +
+        (g.notes ? '<div class="journal-notes"><p class="small muted">Your notes for day ' + g.day + "</p>" +
+          g.notes.split(/\n\s*\n/).map(function (para) { return "<p>" + esc(para).replace(/\n/g, "<br>") + "</p>"; }).join("") + "</div>" : "") +
+        "</li>";
+    }).join("") + "</ol>";
+  }
+  function addJournal() {
+    var box = document.getElementById("journal-text");
+    var text = box.value.trim();
+    if (!text) { fieldError("journal-text", "Write something first."); box.focus(); return; }
+    fieldError("journal-text", "");
+    fetch("../api/journal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text }) })
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        box.value = "";
+        toast("Added to your journal");
+        return loadJournal();
+      })
+      .catch(function () {
+        fieldError("journal-text", "Couldn't save the entry. Check that python3 fde.py is still running, then try again.");
+      });
   }
   function activityChart() {
     // Counts lab test runs per calendar day from progress.json history, if any.
@@ -1056,6 +1334,18 @@
       });
     });
 
+    if (view === "review") {
+      root.querySelectorAll("[data-filter]").forEach(function (c) {
+        c.addEventListener("click", function () {
+          var v = c.getAttribute("data-filter");
+          reviewFilter = v === "all" ? "all" : parseInt(v, 10);
+          render();
+        });
+      });
+      root.querySelectorAll("input[data-retry]").forEach(function (r) {
+        r.addEventListener("change", function () { retryMistake(r.getAttribute("data-retry"), +r.value); });
+      });
+    }
     if (view === "home") {
       root.querySelectorAll("[data-filter]").forEach(function (c) {
         c.addEventListener("click", function () {
@@ -1078,7 +1368,7 @@
         root.querySelectorAll(selector).forEach(function (c) {
           c.addEventListener("change", function () {
             var a = state[bucket][d.id] = state[bucket][d.id] || [];
-            a[+c.getAttribute(attr)] = c.checked; save(); render();
+            a[+c.getAttribute(attr)] = c.checked; save(); renderInPlace();
           });
         });
       }
@@ -1104,7 +1394,14 @@
       var ta = document.getElementById("scenario-answer");
       if (ta) ta.addEventListener("input", function () { my.answer = ta.value; save(); });
       root.querySelectorAll("[data-rubric]").forEach(function (c) {
-        c.addEventListener("change", function () { my.rubric = my.rubric || []; my.rubric[+c.getAttribute("data-rubric")] = c.checked; save(); render(); });
+        // Updates the score in place: a full render would move focus and the
+        // scroll position while you work down the rubric.
+        c.addEventListener("change", function () {
+          my.rubric = my.rubric || []; my.rubric[+c.getAttribute("data-rubric")] = c.checked; save();
+          var sc = scenarioScore(allScenarios().filter(function (x) { return x.id === sid; })[0] || {}, my);
+          var out = document.getElementById("scenario-score");
+          if (out) out.innerHTML = UI.tag(sc.got + " of " + sc.max + " points", "ink");
+        });
       });
       var rv = document.getElementById("reveal-model");
       if (rv) rv.addEventListener("click", function () { my.revealed = true; save(); render(); });
@@ -1159,6 +1456,10 @@
       });
     }
 
+    if (view === "progress") {
+      var ja = document.getElementById("journal-add");
+      if (ja) ja.addEventListener("click", addJournal);
+    }
     if (view === "settings") {
       var sn = document.getElementById("save-name");
       if (sn) sn.addEventListener("click", function () {
@@ -1234,6 +1535,17 @@
     return !(examState && examState.active) && !typing;
   }
 
+  // Asks before reloading, so an update never throws away an answer you're typing.
+  function showUpdate() {
+    var bar = document.getElementById("update-bar");
+    if (!bar || !bar.hidden) return;
+    bar.innerHTML = "<p><strong>This dashboard was updated.</strong> Reload to use the new version. " +
+      (examState && examState.active ? "Finish your mock exam first: an exam in progress isn't saved." : "Your progress is saved.") + "</p>" +
+      UI.button("Reload now", { variant: "dark", attrs: { id: "update-reload" } });
+    bar.hidden = false;
+    document.getElementById("update-reload").addEventListener("click", function () { location.reload(); });
+  }
+
   function refreshProgress(initial) {
     var labs = fetchJSON("../progress/progress.json").then(function (p) {
       var changed = JSON.stringify(p.labs || {}) !== JSON.stringify(labResults) || (p.start_date || null) !== serverStart;
@@ -1256,7 +1568,12 @@
       adoptState(s);
       return true;
     }).catch(function () { return false; });
-    return Promise.all([labs, browser]).then(function (r) {
+    // Notices when the dashboard or curriculum files change under an open page.
+    var status = initial ? Promise.resolve() : fetchJSON("../api/status").then(function (s) {
+      watching = !!s.watching;
+      if (appVersion && s.version && s.version !== appVersion) showUpdate();
+    }).catch(function () {});
+    return Promise.all([labs, browser, status]).then(function (r) {
       setSync();
       if ((r[0] || r[1]) && !initial && canRerender()) render();
     });
@@ -1290,7 +1607,7 @@
     }).then(function () {
       // Progress saved before quizDone existed: record quizzes already fully answered.
       if (markQuizzesDone()) save();
-      return fetchJSON("../api/status").then(function (s) { watching = !!s.watching; }).catch(function () {});
+      return fetchJSON("../api/status").then(function (s) { watching = !!s.watching; appVersion = s.version || null; }).catch(function () {});
     }).then(function () {
       return refreshProgress(true);
     }).then(function () {
