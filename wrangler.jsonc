@@ -24,9 +24,9 @@
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "vars": {
     // Your Zero Trust team domain, for example "yourteam.cloudflareaccess.com".
-    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_TEAM_DOMAIN": "snowy-leaf-966e.cloudflareaccess.com",
     // The Application Audience (AUD) tag of your Access application.
-    "ACCESS_AUD": "",
+    "ACCESS_AUD": "d0bd0257f013043a9c4e83f09b7fa2eb7c326d64729a0017bce0bb14fae8dfe3",
     // Links each Access service token that fde.py sync uses to its owner's
     // profile, as { "client id": "email address" }.
     "SERVICE_TOKENS": {}
