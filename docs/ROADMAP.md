@@ -7,24 +7,7 @@ at this file, `README.md`, and `docs/design/DESIGN.md`.
 
 1. Check the setup screen, the Nunito font, and the select menus in Chrome at
    phone, laptop, and wide-screen sizes. Fix what looks off.
-2. Save browser progress (checklists, quiz answers, notes, scenarios, and mock
-   exams) to `progress/state.json` through the local server, as the study plan
-   already is.
-3. Add a GitHub Actions workflow that runs `python3 fde.py verify` on every push.
-
-## Progression and top bar
-
-1. Lock days you haven't qualified for. Day N opens when day N-1 is complete:
-   its lab tests pass (if it has a lab) and every quiz question is answered.
-   Locked days show their title and Brief tab only, with a lock and the reason.
-   A week's scenarios open with its review day, once that week's labs are
-   complete, and the mock exam unlocks after day 7. Enforce this in `fde.py`
-   too, so `watch` and `test` mention it.
-2. Remove the search field. With locked days, it mostly finds content you can't
-   open yet, and 21 days fit in the curriculum view.
-3. Replace the bell with a status chip in the top bar, such as "On track" or
-   "2 days behind", that opens the alerts list. It shows the same information
-   without an unread dot to clear.
+2. Add a GitHub Actions workflow that runs `python3 fde.py verify` on every push.
 
 ## End of week 1
 
@@ -63,8 +46,9 @@ circle.
    Authelia if users need to sign in from the internet.
 7. Set memory limits of about 0.5–1 GB per active user, and stop idle containers.
 
-Requires item 2 of "This week", so each user's progress lives in their own
-`progress/` folder.
+All progress, including what the dashboard saves, already lives in the
+`progress/` folder, so each user's copy of the repository keeps their progress
+separate.
 
 ## After the program
 
