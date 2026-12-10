@@ -173,12 +173,28 @@ Split each overloaded page so that each screen answers one question.
 | `#/day/<id>/brief` | What's the job? | Story, customer, goals, deliverable |
 | `#/day/<id>/learn` | What do I read? | Reading checklist with minutes and reasons |
 | `#/day/<id>/lab` | What do I build? | Steps checklist, lab command, live test status |
-| `#/day/<id>/quiz` | Did I get it? | One question at a time, with explanations |
+| `#/day/<id>/quiz` | Did I get it? | Questions with explanations, two columns on wide screens |
 | `#/day/<id>/solution` | How would an expert do it? | Walkthrough, pitfalls, FDE takeaway (locked until you try) |
 | `#/day/<id>/notes` | What did I learn? | Notes and a journal line |
 | `#/scenarios` | Can I handle a customer? | Scenario cards, then one scenario per screen |
 | `#/exam` | Am I ready? | Readiness by domain, then the timed exam on its own screen |
 | `#/progress` | How am I doing? | Stat tiles, lab table, activity chart |
+| `#/settings` | How do I set things up? | Display name, start date, export, import, reset |
+| `#/help` | How does this work? | Program rules, daily routine, Academy path |
+| `#/search/<q>` | Where is that? | Matching days, readings, and quiz questions |
+
+## Wide screens
+
+Most study happens on wide screens, so the layout adds columns instead of
+stretching content. The page stops growing at 1,920 px, and running text keeps a
+line length of about 75 characters.
+
+| Width | Overview | Day page | Scenario page |
+|---|---|---|---|
+| Up to 760 px | One column, rail at the bottom | One column | One column |
+| 761 to 1,100 px | Two columns | One column | One column |
+| 1,101 to 1,679 px | Three week cards; Up next and milestone; readiness and Academy path | Tab content, then a sticky summary from 1,281 px | Brief and answer side by side |
+| 1,680 px and wider | Week cards and milestone in one row; Up next, readiness, and Academy path in the next | Wider summary; readings, quiz, and lab in two columns from 1,500 px | Brief, answer, and rubric in three columns |
 
 ## Features to build
 

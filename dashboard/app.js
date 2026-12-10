@@ -4,7 +4,10 @@
  *   ../curriculum/program.json and week1-3.json   The curriculum (read-only).
  *   ../progress/progress.json                     Lab test results written by fde.py.
  *   localStorage["fde.v1"]                         Your checklists, quiz answers, scenario
- *                                                  answers, and mock exam attempts.
+ *                                                  answers, mock exams, bookmarks, and settings.
+ *
+ * Views are built from the components in ui/components.js. docs/design/DESIGN.md
+ * describes the layout and the route table.
  */
 (function () {
   "use strict";
@@ -12,6 +15,10 @@
   var STORE_KEY = "fde.v1";
   var TOTAL_DAYS = 21;
   var POLL_MS = 5000;
+  var DAY_TABS = [
+    { id: "brief", label: "Brief" }, { id: "learn", label: "Learn" }, { id: "lab", label: "Lab" },
+    { id: "quiz", label: "Quiz" }, { id: "solution", label: "Solution" }, { id: "notes", label: "Notes" }
+  ];
 
   var program = null;
   var weeks = [];
@@ -19,32 +26,32 @@
   var dayById = {};
   var labResults = {};    // From progress.json.
   var serverStart = null; // Start date from progress.json, if set.
+  var syncText = "";
   var examState = null;   // The mock exam in progress.
+  var homeFilter = "all";
+  var esc = UI.esc;
 
   // ---------------------------------------------------------------- state
 
+  function emptyState() {
+    return { startDate: null, steps: {}, reads: {}, quiz: {}, scenarios: {}, exams: [],
+             examAnswers: {}, courses: {}, solutionsSeen: {}, notes: {}, visited: {},
+             bookmarks: {}, settings: { name: "" } };
+  }
   function loadState() {
     try {
-      var s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
-      return Object.assign(emptyState(), s);
+      var s = Object.assign(emptyState(), JSON.parse(localStorage.getItem(STORE_KEY) || "{}"));
+      s.settings = Object.assign({ name: "" }, s.settings);
+      return s;
     } catch (e) {
       return emptyState();
     }
-  }
-  function emptyState() {
-    return { startDate: null, steps: {}, reads: {}, quiz: {}, scenarios: {}, exams: [],
-             examAnswers: {}, courses: {}, solutionsSeen: {}, notes: {} };
   }
   var state = loadState();
   function save() { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
 
   // ---------------------------------------------------------------- helpers
 
-  function esc(s) {
-    return String(s == null ? "" : s)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-  }
   // Renders the small markup subset the curriculum uses: **bold** and `code`.
   function rich(s) {
     return esc(s)
@@ -52,9 +59,9 @@
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   }
   function pct(n, d) { return d ? Math.round((100 * n) / d) : 0; }
-  function meter(p, ok) {
-    return '<div class="meter' + (ok ? " ok" : "") + '" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
-      p + '"><i style="width:' + p + '%"></i></div>';
+  function list(items, ordered) {
+    var tag = ordered ? "ol" : "ul";
+    return "<" + tag + ">" + (items || []).map(function (x) { return "<li>" + rich(x) + "</li>"; }).join("") + "</" + tag + ">";
   }
   function toast(msg) {
     var t = document.createElement("div");
@@ -76,6 +83,10 @@
     var today = new Date(); today.setHours(0, 0, 0, 0);
     return Math.floor((today - start) / 86400000) + 1;
   }
+  function todayNumber() {
+    var n = programDay();
+    return n == null ? null : Math.max(1, Math.min(n, TOTAL_DAYS));
+  }
   function dateForDay(n) {
     var s = startDate();
     if (!s) return null;
@@ -83,14 +94,24 @@
     d.setDate(d.getDate() + n - 1);
     return d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
   }
-  function typeBadge(t) {
-    var cls = { lab: "info", scenario: "warn", capstone: "accent", review: "" }[t] || "";
-    return '<span class="badge ' + cls + '">' + esc(t || "lab") + "</span>";
+  function typeLabel(t) {
+    return { lab: "Lab", scenario: "Scenario drill", capstone: "Capstone", review: "Review" }[t] || "Lab";
   }
+  function typeTag(t) {
+    return UI.tag(typeLabel(t), { scenario: "purple", capstone: "yellow", review: "blue" }[t]);
+  }
+  function weekTag(n) { return UI.tag("Week " + n, n === 1 ? "ink" : n === 2 ? "yellow" : "purple"); }
   function domainName(n) {
     var d = (program.exam.domains || []).filter(function (x) { return x.n === n; })[0];
     return d ? d.name : "Domain " + n;
   }
+  function dayDomains(d) {
+    var seen = {};
+    (d.exam_tasks || []).forEach(function (t) { seen[parseInt(String(t).split(".")[0], 10)] = true; });
+    return Object.keys(seen).map(Number).sort();
+  }
+  function customer(d) { return ((d.story || {}).customer || "").replace(/\s*\(fictional\)/i, ""); }
+  function dayHref(d, tab) { return "#/day/" + d.id + (tab ? "/" + tab : ""); }
 
   // ---------------------------------------------------------------- scoring
 
@@ -98,30 +119,59 @@
     if (!day.lab) return null;
     return labResults[day.lab.id] || null;
   }
-  function dayScore(day) {
-    var parts = [];
-    var steps = day.steps || [], reads = day.learn || [], quiz = day.quiz || [];
+  function labPassed(day) { var r = labStatus(day); return !!(r && r.status === "passed"); }
+  function counts(day) {
     var st = state.steps[day.id] || [], rd = state.reads[day.id] || [], qz = state.quiz[day.id] || {};
-    if (steps.length) parts.push({ w: day.lab ? 20 : 40, v: steps.filter(function (_, i) { return st[i]; }).length / steps.length });
-    if (reads.length) parts.push({ w: 20, v: reads.filter(function (_, i) { return rd[i]; }).length / reads.length });
-    if (quiz.length) parts.push({ w: day.lab ? 20 : 40, v: Object.keys(qz).length / quiz.length });
-    if (day.lab) {
-      var r = labStatus(day);
-      parts.push({ w: 40, v: r && r.total ? r.passed / r.total : 0 });
-    }
+    var r = labStatus(day) || {};
+    return {
+      steps: (day.steps || []).filter(function (_, i) { return st[i]; }).length, stepsTotal: (day.steps || []).length,
+      reads: (day.learn || []).filter(function (_, i) { return rd[i]; }).length, readsTotal: (day.learn || []).length,
+      quiz: Object.keys(qz).length, quizTotal: (day.quiz || []).length,
+      quizCorrect: (day.quiz || []).filter(function (q, i) { return qz[i] === q.answer; }).length,
+      tests: r.passed || 0, testsTotal: r.total || 0
+    };
+  }
+  function dayScore(day) {
+    var c = counts(day), parts = [];
+    if (c.stepsTotal) parts.push({ w: day.lab ? 20 : 40, v: c.steps / c.stepsTotal });
+    if (c.readsTotal) parts.push({ w: 20, v: c.reads / c.readsTotal });
+    if (c.quizTotal) parts.push({ w: day.lab ? 20 : 40, v: c.quiz / c.quizTotal });
+    if (day.lab) parts.push({ w: 40, v: c.testsTotal ? c.tests / c.testsTotal : 0 });
     var tw = parts.reduce(function (a, p) { return a + p.w; }, 0);
     if (!tw) return 0;
     return Math.round((100 * parts.reduce(function (a, p) { return a + p.w * p.v; }, 0)) / tw);
   }
+  function dayDone(d) { return dayScore(d) >= 80 && (!d.lab || labPassed(d)); }
+  function dayState(d) {
+    if (dayDone(d)) return "done";
+    return dayScore(d) > 0 || d.day_number === todayNumber() ? "active" : "todo";
+  }
+  function tabDone(d, id) {
+    var c = counts(d);
+    if (id === "brief") return !!state.visited[d.id];
+    if (id === "learn") return c.readsTotal > 0 && c.reads === c.readsTotal;
+    if (id === "lab") return (!c.stepsTotal || c.steps === c.stepsTotal) && (!d.lab || labPassed(d));
+    if (id === "quiz") return c.quizTotal > 0 && c.quiz === c.quizTotal;
+    if (id === "solution") return !d.solution || !!state.solutionsSeen[d.id];
+    if (id === "notes") return !!(state.notes[d.id] || "").trim();
+    return false;
+  }
+  // The first unfinished tab, skipping notes, which are optional.
+  function firstOpenTab(d) {
+    var t = DAY_TABS.filter(function (x) { return x.id !== "notes" && !tabDone(d, x.id); })[0];
+    return t ? t.id : "notes";
+  }
+  function nextDay(weekFilter) {
+    var pool = days.filter(function (d) { return weekFilter === "all" || d.week === weekFilter; });
+    return pool.filter(function (d) { return !dayDone(d); })[0] || pool[pool.length - 1];
+  }
+  function continueHref(weekFilter) {
+    var d = nextDay(weekFilter);
+    return d ? dayHref(d, firstOpenTab(d)) : "#/";
+  }
   function quizStats() {
     var answered = 0, correct = 0, total = 0;
-    days.forEach(function (d) {
-      (d.quiz || []).forEach(function (q, i) {
-        total++;
-        var a = (state.quiz[d.id] || {})[i];
-        if (a != null) { answered++; if (a === q.answer) correct++; }
-      });
-    });
+    days.forEach(function (d) { var c = counts(d); answered += c.quiz; correct += c.quizCorrect; total += c.quizTotal; });
     return { answered: answered, correct: correct, total: total };
   }
   function allExamQuestions() {
@@ -143,233 +193,305 @@
     });
     // Day quizzes count toward the domains of the day's exam tasks.
     days.forEach(function (d) {
-      var doms = {};
-      (d.exam_tasks || []).forEach(function (t) { doms[parseInt(String(t).split(".")[0], 10)] = true; });
+      var doms = dayDomains(d);
       (d.quiz || []).forEach(function (q, i) {
         var a = (state.quiz[d.id] || {})[i];
         if (a == null) return;
-        Object.keys(doms).forEach(function (k) { if (by[k]) { by[k].t++; if (a === q.answer) by[k].c++; } });
+        doms.forEach(function (k) { if (by[k]) { by[k].t++; if (a === q.answer) by[k].c++; } });
       });
     });
     return by;
   }
+  function alerts() {
+    var n = programDay(), out = [];
+    if (n == null) return [{ text: "Set a start date to turn on the schedule.", href: "#/settings" }];
+    days.filter(function (d) { return d.lab && d.day_number < n && !labPassed(d); }).forEach(function (d) {
+      out.push({ text: "Day " + d.day_number + " lab was due before today: " + d.title, href: dayHref(d, "lab"), tag: UI.tag("Behind", "warning") });
+    });
+    days.filter(function (d) { var r = labStatus(d); return r && r.status === "in_progress" && d.day_number >= n; }).forEach(function (d) {
+      var r = labStatus(d);
+      out.push({ text: "Day " + d.day_number + " lab: " + r.passed + " of " + r.total + " tests pass", href: dayHref(d, "lab"), tag: UI.tag("In progress", "warning") });
+    });
+    var t = days.filter(function (d) { return d.day_number === todayNumber(); })[0];
+    if (t && !dayDone(t)) out.push({ text: "Today: day " + t.day_number + ", " + t.title, href: dayHref(t, firstOpenTab(t)), tag: UI.tag("Due today", "blue") });
+    return out;
+  }
 
-  // ---------------------------------------------------------------- views
+  // ---------------------------------------------------------------- shell
+
+  function renderShell(view) {
+    var w = view === "day" || view === "week";
+    document.getElementById("rail").outerHTML = UI.rail([
+      { href: "#/", icon: "grid", label: "Overview", current: view === "home" },
+      { href: "#/week/" + ((nextDay("all") || {}).week || 1), icon: "folder", label: "Curriculum", current: w },
+      { href: "#/scenarios", icon: "pencil", label: "Scenarios", current: view === "scenarios" },
+      { href: "#/exam", icon: "target", label: "Mock exam", current: view === "exam" },
+      { href: "#/references", icon: "book", label: "References", current: view === "references" },
+      { href: "#/progress", icon: "chart", label: "Progress", current: view === "progress" },
+      { href: "#/help", icon: "help", label: "How it works", current: view === "help", utility: true },
+      { href: "#/settings", icon: "gear", label: "Settings", current: view === "settings", utility: true }
+    ]).replace('<nav class="rail"', '<nav id="rail" class="rail"');
+    var n = programDay();
+    var detail = n == null ? "Not started" : n < 1 ? "Starts in " + (1 - n) + " day(s)" : n > TOTAL_DAYS ? "Program complete" : "Day " + n + " of " + TOTAL_DAYS;
+    var q = view === "search" ? decodeURIComponent(location.hash.split("/")[2] || "") : "";
+    document.getElementById("topbar").innerHTML = UI.topBar({
+      user: state.settings.name || "Learner", userDetail: detail, alerts: alerts().length,
+      search: { placeholder: "Search days, readings, and questions", value: q }
+    });
+  }
+
+  function renderAlerts() {
+    var a = alerts();
+    document.getElementById("alerts").innerHTML = "<h2>Alerts</h2>" + (a.length ?
+      "<ul>" + a.map(function (x) {
+        return '<li><div class="row">' + (x.tag || "") + '</div><a href="' + esc(x.href) + '">' + esc(x.text) + "</a></li>";
+      }).join("") + "</ul>" : '<p class="muted">You\'re on track. Nothing needs attention.</p>');
+  }
+
+  // ---------------------------------------------------------------- router
+
+  function route() {
+    var parts = location.hash.replace(/^#\/?/, "").split("/");
+    return { view: parts[0] || "home", parts: parts };
+  }
 
   function render() {
-    var hash = location.hash.replace(/^#\/?/, "");
-    var parts = hash.split("/");
-    var view = parts[0] || "home";
-    document.querySelectorAll("nav a").forEach(function (a) {
-      var nav = a.getAttribute("data-nav");
-      var current = nav === view || (nav === "week" && view === "day");
-      if (current) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
-    });
-    var main = document.getElementById("main");
+    var r = route(), view = r.view, parts = r.parts;
     if (view !== "exam" && examState && examState.timer) { clearInterval(examState.timer); examState.timer = null; }
     var html;
-    if (view === "day" && dayById[parts[1]]) html = viewDay(dayById[parts[1]]);
+    if (view === "day" && dayById[parts[1]]) html = viewDay(dayById[parts[1]], parts[2]);
     else if (view === "week") html = viewWeek(parseInt(parts[1], 10) || 1);
     else if (view === "scenarios") html = viewScenarios(parts[1]);
     else if (view === "exam") html = viewExam();
     else if (view === "references") html = viewReferences();
     else if (view === "progress") html = viewProgress();
-    else html = viewHome();
-    main.innerHTML = html;
+    else if (view === "settings") html = viewSettings();
+    else if (view === "help") html = viewHelp();
+    else if (view === "search") html = viewSearch(decodeURIComponent(parts[1] || ""));
+    else { view = "home"; html = viewHome(); }
+    renderShell(view);
+    document.getElementById("view").innerHTML = html;
+    setSync();
     bind(view, parts);
     if (view === "references") loadReferencesMarkdown();
   }
 
+  // ---------------------------------------------------------------- overview
+
   function viewHome() {
     var n = programDay();
-    var shown = n == null ? null : Math.max(1, Math.min(n, TOTAL_DAYS));
-    var labsAll = days.filter(function (d) { return d.lab; });
-    var labsDone = labsAll.filter(function (d) { var r = labStatus(d); return r && r.status === "passed"; });
-    var due = n == null ? [] : labsAll.filter(function (d) { return d.day_number < n; });
-    var behind = due.filter(function (d) { var r = labStatus(d); return !(r && r.status === "passed"); });
-    var qs = quizStats();
-    var overall = Math.round(days.reduce(function (a, d) { return a + dayScore(d); }, 0) / Math.max(1, days.length));
-    var today = shown ? days.filter(function (d) { return d.day_number === shown; })[0] : null;
+    var t = todayNumber();
+    var filter = homeFilter;
+    var chips = UI.chipGroup([{ label: "All weeks", value: "all", pressed: filter === "all" }].concat(weeks.map(function (w) {
+      return { label: "Week " + w.week, value: String(w.week), pressed: filter === w.week };
+    })), "Filter by week");
 
-    var schedule;
-    if (n == null) {
-      schedule = '<p>Set a start date to turn on the schedule tracker.</p>' +
-        '<div class="row"><label for="start-date" class="sr-only">Start date</label><input type="date" id="start-date">' +
-        '<button class="primary" id="set-start">Start the program</button></div>' +
-        '<p class="small muted">Or run <code>python3 fde.py start</code> in a terminal.</p>';
-    } else if (n < 1) {
-      schedule = "<p>Your program starts in " + (1 - n) + " day(s).</p>";
-    } else if (behind.length) {
-      schedule = '<p><span class="badge bad">Behind schedule</span> ' + behind.length + " lab(s) were due before today: " +
-        behind.map(function (d) { return '<a href="#/day/' + d.id + '">' + d.id + "</a>"; }).join(", ") +
-        ".</p><p class=\"small muted\">Do the oldest lab first. Each lab builds on the one before it.</p>";
-    } else {
-      schedule = '<p><span class="badge ok">On track</span> Every lab due before today passes its tests.</p>';
-    }
-
-    var todayCard = today ?
-      '<div class="card lead"><div class="eyebrow">Today · day ' + shown + " of " + TOTAL_DAYS + "</div>" +
-      "<h1>" + esc(today.title) + "</h1>" +
-      '<p class="muted">' + rich((today.story || {}).ask || "") + "</p>" +
-      '<div class="row">' + typeBadge(today.type) + '<span class="badge">' + esc(today.hours || "?") + ' hours</span>' +
-      '<a class="btn primary" href="#/day/' + today.id + '">Open today\'s plan</a></div></div>' :
-      '<div class="card lead"><div class="eyebrow">Welcome</div><h1>' + esc(program.title) + "</h1><p>" + esc(program.subtitle) +
-      '</p><a class="btn primary" href="#/day/w1d1">Start with day 1</a></div>';
-
-    var stats = '<div class="card"><div class="spread"><h2>Your progress</h2><span class="big-number">' + overall + '%</span></div>' +
-      meter(overall) +
-      '<div class="stat-row" style="margin-top:0.9rem">' +
-      '<div class="stat"><b>' + labsDone.length + "/" + labsAll.length + '</b><span>labs passing</span></div>' +
-      '<div class="stat"><b>' + qs.correct + "/" + qs.answered + '</b><span>quiz answers correct</span></div>' +
-      '<div class="stat"><b>' + state.exams.length + '</b><span>mock exams taken</span></div>' +
-      '<div class="stat"><b>' + Object.keys(state.courses).filter(function (k) { return state.courses[k]; }).length + "/" +
-      program.academy.courses.length + '</b><span>Academy courses</span></div></div>' +
-      '<div style="margin-top:0.9rem">' + schedule + "</div></div>";
-
-    var weekCols = weeks.map(function (w) {
-      var items = days.filter(function (d) { return d.week === w.week; }).map(function (d) {
-        var sc = dayScore(d);
-        var r = labStatus(d);
-        var done = d.lab ? (r && r.status === "passed") : sc >= 80;
-        var label = done ? "Complete" : (sc ? sc + "% done" : "Not started");
-        return '<li><a class="day-link' + (shown === d.day_number ? " today" : "") + '" href="#/day/' + d.id + '">' +
-          '<span class="day-num' + (done ? " done" : "") + '">' + d.day_number + "</span>" +
-          '<span class="day-title">' + esc(d.title) + "<small>" + esc(dateForDay(d.day_number) || d.id) + " · " + label + "</small></span>" +
-          typeBadge(d.type) + "</a></li>";
-      }).join("");
-      return '<div class="card"><div class="eyebrow">Week ' + w.week + "</div><h2>" + esc(w.title) + '</h2><ul class="day-list">' + items + "</ul></div>";
+    var cards = weeks.map(function (w) {
+      var wd = days.filter(function (d) { return d.week === w.week; });
+      var done = wd.filter(dayDone).length;
+      var html = UI.weekCard({
+        week: w.week, theme: "Week " + w.week, title: w.title, done: done, total: wd.length,
+        href: continueHref(w.week), bookmarked: !!state.bookmarks["week-" + w.week],
+        dots: wd.map(function (d) { return { label: "D" + d.day_number, title: d.title, state: dayState(d) }; })
+      });
+      return html.replace('<article class="week-card"', '<article class="week-card a-w' + w.week + '"' +
+        (filter !== "all" && filter !== w.week ? ' data-dim="true"' : ""));
     }).join("");
+
+    var upcoming = days.filter(function (d) { return !dayDone(d) && (filter === "all" || d.week === filter); }).slice(0, 6);
+    var upNext = upcoming.length ? UI.lessonTable(upcoming.map(function (d) {
+      return {
+        href: dayHref(d, firstOpenTab(d)),
+        title: String(d.day_number).padStart(2, "0") + ". " + d.title,
+        subtitle: "Week " + d.week + " · " + customer(d) + (dateForDay(d.day_number) ? " · " + dateForDay(d.day_number) : "") +
+          (t === d.day_number ? " · today" : ""),
+        middle: typeTag(d.type), end: d.hours + " h"
+      };
+    }), ["Day", "Type", "Time"]) : UI.emptyState("Every day is complete", "Take the mock exam to check your readiness.");
 
     var by = domainReadiness();
-    var domains = program.exam.domains.map(function (d) {
-      var x = by[d.n] || { c: 0, t: 0 };
-      var p = pct(x.c, x.t);
-      return '<div class="domain-bar"><div><div class="label">' + d.n + ". " + esc(d.name) + " <small>(" + d.weight + "% of exam)</small></div>" +
-        meter(p, p >= 72) + '</div><div class="small">' + (x.t ? p + "%" : "—") + "</div></div>";
+    var readiness = program.exam.domains.map(function (d) {
+      var x = by[d.n] || { c: 0, t: 0 }, p = pct(x.c, x.t), ready = x.t && p >= 72;
+      return '<div class="domain' + (ready ? " is-ready" : "") + '"><div class="progress-head"><span>' + d.n + ". " + esc(d.name) + "</span><span>" +
+        (x.t ? p + "%" + (ready ? " · ready" : "") : "—") + "</span></div>" +
+        '<div class="progress" role="progressbar" aria-label="' + esc(d.name) + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + p + '"><span style="width:' + p + '%"></span></div></div>';
     }).join("");
 
-    var courses = program.academy.courses.map(function (c) {
-      var id = "course-" + c.slug;
-      return '<li><input type="checkbox" id="' + id + '" data-course="' + esc(c.slug) + '"' + (state.courses[c.slug] ? " checked" : "") + ">" +
-        '<label for="' + id + '"' + (state.courses[c.slug] ? ' class="done-text"' : "") + "><b>" + c.n + ".</b> " + esc(c.title) +
-        ' <span class="muted small">(' + c.minutes + " min, week " + c.week + ')</span> <a href="' + esc(c.url) + '" target="_blank" rel="noopener">Open</a>' +
-        (c.access && c.access !== "public" ? '<span class="ref-why">' + esc(c.access) + "</span>" : "") + "</label></li>";
-    }).join("");
+    var path = '<ul class="checklist path">' + program.academy.courses.map(function (c) {
+      var partner = c.access && c.access !== "public";
+      return UI.checkRow("course-" + c.slug, c.n + ". " + c.title, (partner ? "Partner Academy · " : "") + "Week " + c.week, c.minutes + " min", !!state.courses[c.slug])
+        .replace('<input type="checkbox"', '<input type="checkbox" data-course="' + esc(c.slug) + '"');
+    }).join("") + "</ul>";
+    var pathDone = program.academy.courses.filter(function (c) { return state.courses[c.slug]; }).length;
 
-    return '<section class="hero">' + todayCard + stats + "</section>" +
-      '<section class="weeks" aria-label="Weeks">' + weekCols + "</section>" +
-      '<section class="grid grid-2" style="margin-top:1rem">' +
-      '<div class="card"><h2>Exam readiness by domain</h2><p class="small muted">From your day quizzes and mock exams. The bar turns green at 72%, the exam\'s passing line (720 of 1,000).</p>' +
-      domains + '<a class="btn" href="#/exam">Take a mock exam</a></div>' +
-      '<div class="card"><h2>Academy FDE path</h2><p class="small muted">The ' + esc(program.academy.path_name) + ", in its own order. Tick each course when you finish it.</p>" +
-      '<ul class="checklist">' + courses + "</ul></div></section>" +
-      '<section class="card" style="margin-top:1rem"><h2>How this program works</h2><ul>' +
-      program.how_it_works.map(function (x) { return "<li>" + rich(x) + "</li>"; }).join("") +
-      "</ul><p class=\"small muted\">" + esc(program.progression_rationale) + "</p></section>";
+    return UI.sectionHeader("My weeks", chips) +
+      '<div class="home">' + cards +
+      '<div class="a-ms">' + milestoneCard(n, filter) + "</div>" +
+      '<div class="a-nx">' + UI.panel("Up next", upNext, '<a class="link" href="#/week/' + ((nextDay(filter) || {}).week || 1) + '">View all days</a>') + "</div>" +
+      '<div class="a-rd">' + UI.panel("Exam readiness", '<p class="small muted">From day quizzes and mock exams. A domain is ready at 72%, the passing line.</p>' + readiness,
+        '<a class="link" href="#/exam">Mock exam</a>') + "</div>" +
+      '<div class="a-pa">' + UI.panel("Academy path", '<p class="small muted">' + pathDone + " of " + program.academy.courses.length + " courses done.</p>" + path,
+        '<a class="link" href="#/help">How it works</a>') + "</div>" +
+      "</div>";
   }
+
+  function milestoneCard(n, filter) {
+    if (n == null) {
+      return UI.featureCard({ eyebrow: "Get started", tag: "21 days", title: "Set your start date to turn on the schedule",
+        note: "Or run python3 fde.py, which sets it the first time.", cta: "Open settings", href: "#/settings" });
+    }
+    var m = days.filter(function (d) { return d.type !== "lab" && !dayDone(d) && (filter === "all" || d.week === filter); })[0];
+    if (m) {
+      return UI.featureCard({ eyebrow: "Next milestone", tag: typeLabel(m.type), title: m.title,
+        note: "Day " + m.day_number + (dateForDay(m.day_number) ? ", " + dateForDay(m.day_number) : "") + ". Exam domains it trains:",
+        tags: dayDomains(m).map(domainName), cta: m.type === "review" ? "Open the review" : "Open the " + typeLabel(m.type).toLowerCase(),
+        href: dayHref(m, firstOpenTab(m)) });
+    }
+    var by = domainReadiness(), weakest = program.exam.domains.slice().sort(function (a, b) {
+      return pct((by[a.n] || {}).c, (by[a.n] || {}).t) - pct((by[b.n] || {}).c, (by[b.n] || {}).t);
+    })[0];
+    return UI.featureCard({ eyebrow: "Next milestone", tag: "Mock exam", title: "Check your readiness across all five domains",
+      note: "Weakest domain so far:", tags: [weakest.name], cta: "Start a mock exam", href: "#/exam" });
+  }
+
+  // ---------------------------------------------------------------- week
 
   function viewWeek(n) {
     var w = weeks.filter(function (x) { return x.week === n; })[0];
-    var tabs = '<div class="tabs" role="navigation" aria-label="Weeks">' + weeks.map(function (x) {
-      return '<a href="#/week/' + x.week + '"' + (x.week === n ? ' aria-current="page"' : "") + ">Week " + x.week + "</a>";
-    }).join("") + "</div>";
-    if (!w) return tabs + '<div class="card"><p>Week ' + n + " isn't available yet.</p></div>";
+    var chips = UI.chipGroup(weeks.map(function (x) { return { label: "Week " + x.week, value: "week-" + x.week, pressed: x.week === n }; }), "Choose a week");
+    if (!w) return UI.sectionHeader("Curriculum", chips) + UI.emptyState("Week " + n + " isn't available", "Choose another week.");
+    var wd = days.filter(function (d) { return d.week === n; });
+    var done = wd.filter(dayDone).length;
     var courseBy = {};
     program.academy.courses.concat(program.academy.extra_courses || []).forEach(function (c) { courseBy[c.slug] = c; });
-    var cards = days.filter(function (d) { return d.week === n; }).map(function (d) {
-      var sc = dayScore(d);
-      return '<a class="card" style="text-decoration:none;color:inherit;display:block" href="#/day/' + d.id + '">' +
-        '<div class="spread"><span class="eyebrow">Day ' + d.day_number + " · " + d.id + "</span>" + typeBadge(d.type) + "</div>" +
-        "<h3 style=\"margin-top:0.3rem\">" + esc(d.title) + '</h3><p class="small muted">' + rich((d.story || {}).ask || "") + "</p>" + meter(sc, sc === 100) +
-        '<p class="small muted" style="margin-top:0.4rem">' + sc + "% complete · exam tasks " + esc((d.exam_tasks || []).join(", ") || "none") + "</p></a>";
+    var t = todayNumber();
+
+    var hero = '<section class="hero" data-week="' + n + '"><div><div class="row">' + weekTag(n) + UI.tag(done + " of " + wd.length + " days done") + "</div>" +
+      "<h1>" + esc(w.title) + "</h1><p>" + rich(w.theme || "") + '</p><div style="max-width:560px;margin-top:var(--s5)">' +
+      UI.progressBar("Progress", done, wd.length, "days") + '</div></div><div class="hero-actions">' +
+      UI.button(done >= wd.length ? "Review the week" : "Continue", { href: continueHref(n) }) + "</div></section>";
+
+    var aside = UI.panel("This week", "<h3>Outcomes</h3>" + list(w.outcomes) +
+      "<h3>Academy courses</h3><ul>" + (w.academy_courses || []).map(function (s) {
+        var c = courseBy[s];
+        return c ? '<li><a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.title) + "</a></li>" : "<li>" + esc(s) + "</li>";
+      }).join("") + "</ul><h3>Exam domains</h3><div class=\"row\">" +
+      (w.exam_domains || []).map(function (dn) { return UI.tag(domainName(dn)); }).join("") + "</div>");
+
+    var cards = wd.map(function (d) {
+      var sc = dayScore(d), r = labStatus(d);
+      var status = dayDone(d) ? UI.tag("Complete", "success") : r && r.status === "in_progress" ? UI.tag(r.passed + "/" + r.total + " tests", "warning") : sc ? UI.tag(sc + "% done") : "";
+      return '<a class="day-card' + (t === d.day_number ? " is-today" : "") + '" data-week="' + n + '" href="' + dayHref(d, firstOpenTab(d)) + '">' +
+        '<div class="spread"><span class="small muted">Day ' + d.day_number + (dateForDay(d.day_number) ? " · " + esc(dateForDay(d.day_number)) : "") +
+        (t === d.day_number ? " · today" : "") + "</span>" + typeTag(d.type) + "</div>" +
+        "<h3>" + esc(d.title) + "</h3><p>" + rich((d.story || {}).ask || "") + '</p><div class="spacer"></div>' +
+        UI.progressBar("Done", sc, 100, "%") + '<div class="row">' + status + UI.tag(d.hours + " h") + "</div></a>";
     }).join("");
-    return tabs + '<div class="card" style="margin-bottom:1rem"><div class="eyebrow">Week ' + w.week + "</div><h1>" + esc(w.title) + "</h1><p>" + rich(w.theme || "") + "</p>" +
-      '<div class="grid grid-2"><div><h3>Outcomes</h3><ul>' + (w.outcomes || []).map(function (o) { return "<li>" + rich(o) + "</li>"; }).join("") + "</ul></div>" +
-      "<div><h3>Academy courses</h3><ul>" + (w.academy_courses || []).map(function (s) {
-        var c = courseBy[s]; return c ? '<li><a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.title) + "</a></li>" : "<li>" + esc(s) + "</li>";
-      }).join("") + "</ul><h3>Exam domains</h3><ul>" + (w.exam_domains || []).map(function (dn) { return "<li>" + dn + ". " + esc(domainName(dn)) + "</li>"; }).join("") +
-      "</ul></div></div></div>" + '<div class="grid grid-3">' + cards + "</div>";
+
+    return UI.sectionHeader("Curriculum", chips) +
+      '<div class="week-top">' + hero + aside + "</div>" +
+      '<div class="day-grid">' + cards + "</div>";
   }
 
-  function viewDay(d) {
-    var idx = days.indexOf(d);
-    var prev = days[idx - 1], next = days[idx + 1];
+  // ---------------------------------------------------------------- day
+
+  function viewDay(d, tab) {
+    if (!DAY_TABS.some(function (t) { return t.id === tab; })) tab = firstOpenTab(d);
+    if (!state.visited[d.id]) { state.visited[d.id] = true; save(); }
+    var idx = days.indexOf(d), prev = days[idx - 1], next = days[idx + 1];
     var story = d.story || {};
-    var st = state.steps[d.id] || [], rd = state.reads[d.id] || [];
 
-    var learn = (d.learn || []).map(function (r, i) {
-      var id = "read-" + i;
-      return '<li><input type="checkbox" id="' + id + '" data-read="' + i + '"' + (rd[i] ? " checked" : "") + ">" +
-        '<label for="' + id + '"><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.title) + "</a>" +
-        '<span class="ref-meta"><span class="badge">' + esc(r.source || "") + '</span><span class="badge">' + esc(r.minutes || "?") + " min</span></span>" +
-        (r.why ? '<span class="ref-why">' + rich(r.why) + "</span>" : "") + "</label></li>";
+    var hero = '<div class="crumbs"><a href="#/week/' + d.week + '">Week ' + d.week + "</a> / Day " + d.day_number + "</div>" +
+      '<section class="hero" data-week="' + d.week + '"><div><div class="row">' + weekTag(d.week) + typeTag(d.type) + UI.tag(d.hours + " hours") +
+      (dateForDay(d.day_number) ? UI.tag(dateForDay(d.day_number)) : "") + "</div>" +
+      "<h1>" + esc(d.title) + '</h1><p class="ask">' + rich(story.ask || "") + "</p></div>" +
+      '<div class="hero-actions">' + UI.bookmark("day-" + d.id, !!state.bookmarks["day-" + d.id], "day " + d.day_number) +
+      (prev ? UI.button("Day " + prev.day_number, { variant: "ghost", href: dayHref(prev) }) : "") +
+      (next ? UI.button("Day " + next.day_number, { variant: "dark", href: dayHref(next), icon: "arrow" }) : "") + "</div></section>";
+
+    var tabs = UI.tabs(DAY_TABS.map(function (t) {
+      return { id: t.id, label: t.label, done: tabDone(d, t.id), selected: t.id === tab };
+    }), "Day " + d.day_number + " sections");
+    var panels = { brief: tabBrief(d), learn: tabLearn(d), lab: tabLab(d), quiz: tabQuiz(d), solution: tabSolution(d), notes: tabNotes(d) };
+    var body = DAY_TABS.map(function (t) {
+      return '<div class="tabpanel" role="tabpanel" id="panel-' + t.id + '" aria-labelledby="tab-' + t.id + '" tabindex="0"' + (t.id === tab ? "" : " hidden") + ">" + panels[t.id] + "</div>";
     }).join("");
 
-    var steps = (d.steps || []).map(function (s, i) {
+    return hero + '<div class="day-layout"><div>' + tabs + body + "</div>" + dayAside(d) + "</div>";
+  }
+
+  function dayAside(d) {
+    var c = counts(d), sc = dayScore(d), r = labStatus(d);
+    var bars = [];
+    if (c.readsTotal) bars.push(UI.progressBar("Readings", c.reads, c.readsTotal, ""));
+    if (c.stepsTotal) bars.push(UI.progressBar("Steps", c.steps, c.stepsTotal, ""));
+    if (c.quizTotal) bars.push(UI.progressBar("Quiz answered", c.quiz, c.quizTotal, ""));
+    if (d.lab) bars.push(UI.progressBar("Lab tests passing", c.tests, c.testsTotal || 0, ""));
+    var labTag = !d.lab ? "" : !r ? UI.tag("No test run yet") : r.status === "passed" ? UI.tag("Lab passing", "success") :
+      UI.tag(r.passed + " of " + r.total + " tests pass", r.passed ? "warning" : "danger");
+    return '<aside class="aside" aria-label="Day summary" data-week="' + d.week + '">' +
+      UI.panel("Day progress", '<div class="score">' + sc + '%</div><div class="meter-list">' + bars.join("") + "</div>" +
+        '<p class="small muted">' + (d.lab ? "Lab tests count for 40%, and steps, readings, and the quiz for 20% each." : "Steps and the quiz count for 40% each, and readings for 20%.") + "</p>" +
+        (labTag ? '<div class="row">' + labTag + "</div>" : "")) +
+      UI.panel("Goals", list(d.goals)) +
+      (d.deliverable ? UI.panel("Deliverable", "<p>" + rich(d.deliverable) + "</p>") : "") +
+      "</aside>";
+  }
+
+  function tabBrief(d) {
+    var story = d.story || {};
+    return '<div class="cols">' +
+      '<section class="panel story"><div class="panel-head"><h2>The story</h2></div><dl><dt>Customer</dt><dd>' + rich(story.customer || "") +
+      "</dd><dt>Situation</dt><dd>" + rich(story.situation || "") + "</dd><dt>The ask</dt><dd><strong>" + rich(story.ask || "") + "</strong></dd></dl></section>" +
+      '<div class="stack">' + UI.panel("Goals", list(d.goals)) +
+      UI.panel("Exam tasks", '<div class="row">' + ((d.exam_tasks || []).length ? d.exam_tasks.map(function (t) {
+        return UI.tag("Task " + t + " · " + domainName(parseInt(String(t).split(".")[0], 10)));
+      }).join("") : '<span class="muted">None for this day.</span>') + "</div>") +
+      '<div class="row">' + UI.button("Start the readings", { href: dayHref(d, "learn"), icon: "arrow" }) + "</div></div></div>";
+  }
+
+  function tabLearn(d) {
+    var rd = state.reads[d.id] || [];
+    if (!(d.learn || []).length) return UI.emptyState("No readings today", "Go straight to the lab.");
+    var total = (d.learn || []).reduce(function (a, r) { return a + (r.minutes || 0); }, 0);
+    return '<p class="muted">Study these in order. About ' + Math.round(total / 6) / 10 + " hours in total. Tick each one when you finish it.</p>" +
+      '<ul class="reading-grid">' + d.learn.map(function (r, i) {
+        var id = "read-" + i;
+        return '<li class="reading' + (rd[i] ? " is-done" : "") + '"><input type="checkbox" id="' + id + '" data-read="' + i + '"' + (rd[i] ? " checked" : "") +
+          ' aria-label="Mark ' + esc(r.title) + ' as read"><div><span class="small muted">' + (i + 1) + '.</span> <a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.title) + "</a>" +
+          (r.why ? "<p>" + rich(r.why) + "</p>" : "") + '<div class="row">' + UI.tag(r.source || "Reading") + UI.tag((r.minutes || "?") + " min") + "</div></div></li>";
+      }).join("") + "</ul>";
+  }
+
+  function tabLab(d) {
+    var st = state.steps[d.id] || [];
+    var steps = (d.steps || []).length ? UI.panel("Steps", '<ul class="checklist steps">' + d.steps.map(function (s, i) {
       var id = "step-" + i;
-      return '<li><input type="checkbox" id="' + id + '" data-step="' + i + '"' + (st[i] ? " checked" : "") + ">" +
-        '<label for="' + id + '"' + (st[i] ? ' class="done-text"' : "") + '><span class="step-n">' + (i + 1) + ".</span>" + rich(s) + "</label></li>";
-    }).join("");
+      return '<li class="check-row' + (st[i] ? " is-done" : "") + '"><input type="checkbox" id="' + id + '" data-step="' + i + '"' + (st[i] ? " checked" : "") + ">" +
+        '<label for="' + id + '"><span class="step-n">' + (i + 1) + ".</span>" + rich(s) + "</label></li>";
+    }).join("") + "</ul>") : "";
+    if (!d.lab) return steps || UI.emptyState("No lab today", "This day is about review and practice.");
+    var r = labStatus(d);
+    var status = !r ? UI.tag("No test run yet") : r.status === "passed" ? UI.tag("Passing " + r.passed + "/" + r.total, "success") :
+      UI.tag(r.passed + " of " + r.total + " tests pass", r.passed ? "warning" : "danger");
+    var fails = r && r.failures && r.failures.length && r.status !== "passed" ?
+      '<h3>Failing tests</h3><ul class="fails">' + r.failures.map(function (f) { return "<li><code>" + esc(f.test) + "</code> " + esc(f.message) + "</li>"; }).join("") + "</ul>" : "";
+    var watch = "python3 fde.py";
+    var lab = UI.panel("Lab", '<div class="row" style="margin-bottom:var(--s4)">' + status + "</div><p>" + rich(d.lab.summary || "") + "</p>" +
+      '<p class="small muted">Edit this file</p><div class="cmd"><span>' + esc(d.lab.path) + "/exercise.py</span></div>" +
+      '<p class="small muted">Rerun the tests on every save, with the dashboard</p><div class="cmd"><span>' + esc(watch) + '</span><button type="button" data-copy="' + esc(watch) + '">Copy</button></div>' +
+      '<p class="small muted">Or run this lab once</p><div class="cmd"><span>' + esc(d.lab.command) + '</span><button type="button" data-copy="' + esc(d.lab.command) + '">Copy</button></div>' +
+      fails + '<p class="small muted">Read the lab folder\'s <code>README.md</code> first. It has hints and an optional live API stretch.</p>');
+    return '<div class="cols">' + lab + steps + "</div>";
+  }
 
-    var lab = "";
-    if (d.lab) {
-      var r = labStatus(d);
-      var badge = !r ? '<span class="badge">No test run yet</span>' :
-        r.status === "passed" ? '<span class="badge ok">Passing ' + r.passed + "/" + r.total + "</span>" :
-        r.status === "in_progress" ? '<span class="badge warn">' + r.passed + "/" + r.total + " passing</span>" :
-        '<span class="badge">0/' + r.total + " passing</span>";
-      var fails = r && r.failures && r.failures.length && r.status !== "passed" ?
-        '<details style="margin-top:0.5rem"><summary class="small">Failing tests (' + r.failed + ")</summary><ul class=\"small\">" +
-        r.failures.map(function (f) { return "<li><code>" + esc(f.test) + "</code> " + esc(f.message) + "</li>"; }).join("") + "</ul></details>" : "";
-      lab = '<div class="card"><div class="spread"><h2>Lab</h2>' + badge + "</div><p>" + rich(d.lab.summary || "") + "</p>" +
-        '<div class="lab-box"><div class="small muted">Folder</div><div class="cmd"><code>' + esc(d.lab.path) + "/</code></div>" +
-        '<div class="small muted">Edit <code>exercise.py</code>, then run</div>' +
-        '<div class="cmd"><code>' + esc(d.lab.command) + '</code><button class="ghost" data-copy="' + esc(d.lab.command) + '">Copy</button></div>' +
-        '<div class="small muted">Or rerun on every save</div><div class="cmd"><code>python3 fde.py watch ' + esc(d.lab.id) + '</code><button class="ghost" data-copy="python3 fde.py watch ' + esc(d.lab.id) + '">Copy</button></div></div>' +
-        fails + '<p class="small muted" style="margin-top:0.5rem">Read the lab folder\'s <code>README.md</code> first. It has hints and an optional live-API stretch.</p></div>';
-    }
-
-    var quiz = d.quiz && d.quiz.length ? '<div class="card"><div class="spread"><h2>Check your understanding</h2><span class="small muted" id="quiz-score"></span></div>' +
-      d.quiz.map(function (q, qi) { return quizQuestion(d.id, q, qi); }).join("") +
-      '<button class="ghost" id="quiz-reset">Clear my answers</button></div>' : "";
-
-    var sol = d.solution;
-    var seen = state.solutionsSeen[d.id];
-    var r2 = labStatus(d);
-    var unlocked = !d.lab || (r2 && r2.status === "passed");
-    var solution = sol ? '<div class="card"><h2>Solution explained</h2>' + (seen ?
-      "<p>" + rich(sol.summary || "") + "</p><h3>Walkthrough</h3><ol>" + (sol.walkthrough || []).map(function (x) { return "<li>" + rich(x) + "</li>"; }).join("") + "</ol>" +
-      ((sol.pitfalls || []).length ? "<h3>Common pitfalls</h3><ul>" + sol.pitfalls.map(function (x) { return "<li>" + rich(x) + "</li>"; }).join("") + "</ul>" : "") +
-      (sol.fde_takeaway ? '<p class="why"><strong>FDE takeaway:</strong> ' + rich(sol.fde_takeaway) + "</p>" : "") +
-      (d.lab ? '<p class="small muted">Reference code: <code>' + esc(d.lab.path) + "/solution.py</code> and <code>SOLUTION.md</code>.</p>" : "")
-      : '<div class="reveal locked">' + (unlocked ?
-        '<p>Your lab passes. Compare your approach with the reference.</p>' :
-        '<p class="warn-box">Try the lab first. You learn most from the attempt, so the walkthrough stays hidden until you choose to open it.</p>') +
-        '<button class="' + (unlocked ? "primary" : "") + '" id="show-solution">Show the solution walkthrough</button></div>') + "</div>" : "";
-
-    var note = '<div class="card"><h2>Notes</h2><label for="day-note" class="sr-only">Your notes for this day</label>' +
-      '<textarea id="day-note" placeholder="What surprised you? What would you tell a customer?">' + esc(state.notes[d.id] || "") + "</textarea>" +
-      '<p class="small muted">Saved in this browser. For a permanent journal, run <code>python3 fde.py log "note"</code>.</p></div>';
-
-    var sc = dayScore(d);
-    var side = '<div class="sticky stack"><div class="card"><div class="eyebrow">Day progress</div><div class="big-number">' + sc + "%</div>" + meter(sc, sc === 100) +
-      '<p class="small muted" style="margin-top:0.5rem">' + (d.lab ? "Lab tests count for 40%, steps 20%, readings 20%, and the quiz 20%." : "Steps and the quiz count for 40% each, readings for 20%.") + "</p></div>" +
-      '<div class="card"><h3>Goals</h3><ul>' + (d.goals || []).map(function (g) { return "<li>" + rich(g) + "</li>"; }).join("") + "</ul></div>" +
-      (d.deliverable ? '<div class="card"><h3>Deliverable</h3><p>' + rich(d.deliverable) + "</p></div>" : "") +
-      '<div class="row">' + (prev ? '<a class="btn" href="#/day/' + prev.id + '">← ' + esc(prev.id) + "</a>" : "") +
-      (next ? '<a class="btn" href="#/day/' + next.id + '">' + esc(next.id) + " →</a>" : "") + "</div></div>";
-
-    return '<div class="crumbs"><a href="#/week/' + d.week + '">Week ' + d.week + "</a> / Day " + d.day_number + "</div>" +
-      '<div class="day-head"><div class="row">' + typeBadge(d.type) + '<span class="badge">' + esc(d.hours || "?") + " hours</span>" +
-      (d.exam_tasks || []).map(function (t) { return '<span class="badge info">Exam task ' + esc(t) + "</span>"; }).join("") +
-      (dateForDay(d.day_number) ? '<span class="badge">' + esc(dateForDay(d.day_number)) + "</span>" : "") + "</div>" +
-      "<h1 style=\"margin-top:0.5rem\">" + esc(d.title) + "</h1></div>" +
-      '<div class="day-layout"><div class="stack">' +
-      '<div class="card story"><h2>The story</h2><dl><dt>Customer</dt><dd>' + rich(story.customer || "") + "</dd><dt>Situation</dt><dd>" + rich(story.situation || "") +
-      "</dd><dt>The ask</dt><dd><strong>" + rich(story.ask || "") + "</strong></dd></dl></div>" +
-      (learn ? '<div class="card"><h2>Learn, in this order</h2><ul class="checklist">' + learn + "</ul></div>" : "") +
-      (steps ? '<div class="card"><h2>Steps</h2><ul class="checklist">' + steps + "</ul></div>" : "") +
-      lab + quiz + solution + note + "</div>" + side + "</div>";
+  function tabQuiz(d) {
+    if (!(d.quiz || []).length) return UI.emptyState("No quiz today", "Use the scenario rubric to check yourself.");
+    var c = counts(d);
+    return '<div class="spread" style="margin-bottom:var(--s4)"><p class="muted" style="margin:0">' +
+      (c.quiz ? c.quizCorrect + " of " + c.quiz + " correct so far." : "Answer each question. The explanation appears after you choose.") + "</p>" +
+      (c.quiz ? UI.button("Clear my answers", { variant: "ghost", attrs: { id: "quiz-reset" } }) : "") + "</div>" +
+      '<div class="quiz-grid">' + d.quiz.map(function (q, qi) { return quizQuestion(d.id, q, qi); }).join("") + "</div>";
   }
 
   function quizQuestion(dayId, q, qi) {
@@ -382,45 +504,42 @@
       var id = "q" + qi + "o" + oi;
       return '<label class="' + cls + '" for="' + id + '"><input type="radio" name="q' + qi + '" id="' + id + '" value="' + oi + '" data-q="' + qi + '"' +
         (answered ? " disabled" : "") + (chosen === oi ? " checked" : "") + "><span>" + rich(o) +
-        (answered && oi === q.answer ? ' <span class="badge ok">Correct answer</span>' : "") +
-        (answered && oi === chosen && oi !== q.answer ? ' <span class="badge bad">Your answer</span>' : "") + "</span></label>";
+        (answered && oi === q.answer ? " " + UI.tag("Correct answer", "success") : "") +
+        (answered && oi === chosen && oi !== q.answer ? " " + UI.tag("Your answer", "danger") : "") + "</span></label>";
     }).join("");
     return '<div class="quiz-q"><fieldset><legend>' + (qi + 1) + ". " + rich(q.q) + "</legend>" + opts + "</fieldset>" +
       (answered ? '<div class="why">' + rich(q.why || "") + "</div>" : "") + "</div>";
   }
 
-  function viewScenarios(openId) {
-    var list = [];
-    weeks.forEach(function (w) { (w.scenarios || []).forEach(function (s) { list.push(Object.assign({ week: w.week }, s)); }); });
-    if (!list.length) return '<div class="card"><p>No scenarios yet.</p></div>';
-    var s = list.filter(function (x) { return x.id === openId; })[0];
-    if (!s) {
-      return "<h1>Customer scenarios</h1><p class=\"muted\">Each scenario simulates a real engagement. Write your answer as if you were sending it to the customer, score it against the rubric honestly, and only then read the model answer.</p>" +
-        '<div class="grid grid-2">' + list.map(function (x) {
-          var my = state.scenarios[x.id] || {};
-          var score = scenarioScore(x, my);
-          return '<a class="card" style="text-decoration:none;color:inherit" href="#/scenarios/' + esc(x.id) + '"><div class="spread"><span class="eyebrow">Week ' + x.week + " · " + esc(x.id) + "</span>" +
-            '<span class="badge ' + (x.difficulty === "stretch" ? "warn" : "info") + '">' + esc(x.difficulty || "core") + "</span></div><h3 style=\"margin-top:0.3rem\">" + esc(x.title) +
-            '</h3><p class="small muted">' + rich(x.customer || "") + "</p><p class=\"small\">" + (my.answer ? "Self-score: " + score.got + "/" + score.max : "Not attempted") + "</p></a>";
-        }).join("") + "</div>";
+  function tabSolution(d) {
+    var sol = d.solution;
+    if (!sol) return UI.emptyState("No walkthrough for this day", "");
+    if (!state.solutionsSeen[d.id]) {
+      var unlocked = !d.lab || labPassed(d);
+      return '<div class="locked">' + UI.icon("lock") + "<p>" + (unlocked ? "Your lab passes. Compare your approach with the reference." :
+        "Try the lab first. You learn most from the attempt, so the walkthrough stays hidden until you choose to open it.") + "</p>" +
+        UI.button("Show the solution walkthrough", { variant: unlocked ? "primary" : "ghost", attrs: { id: "show-solution" } }) + "</div>";
     }
-    var my = state.scenarios[s.id] || {};
-    var sc = scenarioScore(s, my);
-    var rubric = (s.rubric || []).map(function (r, i) {
-      var id = "rub-" + i;
-      return '<li><input type="checkbox" id="' + id + '" data-rubric="' + i + '"' + ((my.rubric || [])[i] ? " checked" : "") + '><label for="' + id + '">' + rich(r.criterion) + ' <span class="badge">' + r.points + " pt</span></label></li>";
-    }).join("");
-    return '<div class="crumbs"><a href="#/scenarios">Scenarios</a> / ' + esc(s.id) + "</div><h1>" + esc(s.title) + "</h1>" +
-      '<div class="day-layout"><div class="stack"><div class="card story"><h2>Brief</h2><p>' + rich(s.brief) + "</p><dl><dt>Customer</dt><dd>" + rich(s.customer || "") + "</dd></dl></div>" +
-      '<div class="card"><h2>Constraints</h2><ul>' + (s.constraints || []).map(function (c) { return "<li>" + rich(c) + "</li>"; }).join("") + "</ul>" +
-      "<h2>Your task</h2><ul>" + (s.your_task || []).map(function (c) { return "<li>" + rich(c) + "</li>"; }).join("") + "</ul></div>" +
-      '<div class="card"><h2>Your answer</h2><label for="scenario-answer" class="sr-only">Your answer</label><textarea id="scenario-answer" style="min-height:260px" placeholder="Write your plan here.">' + esc(my.answer || "") + "</textarea></div>" +
-      '<div class="card"><div class="spread"><h2>Score yourself</h2><span class="badge accent">' + sc.got + " / " + sc.max + ' points</span></div><ul class="checklist">' + rubric + "</ul></div>" +
-      '<div class="card"><h2>Model answer</h2>' + (my.revealed ?
-        "<ol>" + (s.model_answer || []).map(function (c) { return "<li>" + rich(c) + "</li>"; }).join("") + "</ol>" +
-        ((s.red_flags || []).length ? "<h3>Red flags</h3><ul>" + s.red_flags.map(function (c) { return "<li>" + rich(c) + "</li>"; }).join("") + "</ul>" : "") :
-        '<div class="reveal locked"><p class="warn-box">Write and score your own answer first.</p><button id="reveal-model"' + (my.answer ? ' class="primary"' : "") + ">Show the model answer</button></div>") +
-      "</div></div><div class=\"sticky stack\"><div class=\"card\"><h3>How to use this</h3><ol class=\"small\"><li>Read the brief and constraints like a customer email.</li><li>Write a plan you could send.</li><li>Tick only the rubric items your answer clearly does.</li><li>Read the model answer and red flags. Rewrite one paragraph.</li></ol></div></div></div>";
+    return '<div class="cols"><section class="panel prose"><div class="panel-head"><h2>Walkthrough</h2></div><p>' + rich(sol.summary || "") + "</p>" + list(sol.walkthrough, true) + "</section>" +
+      '<div class="stack">' + ((sol.pitfalls || []).length ? UI.panel("Common pitfalls", list(sol.pitfalls)) : "") +
+      (sol.fde_takeaway ? UI.featureCard({ eyebrow: "FDE takeaway", title: sol.fde_takeaway.replace(/[`*]/g, ""), cta: "Write your notes", href: dayHref(d, "notes") }) : "") +
+      (d.lab ? '<p class="small muted">Reference code: <code>' + esc(d.lab.path) + "/solution.py</code> and <code>SOLUTION.md</code>.</p>" : "") + "</div></div>";
+  }
+
+  function tabNotes(d) {
+    return '<div class="cols"><section class="panel"><div class="panel-head"><h2>Your notes</h2></div><label for="day-note" class="sr-only">Your notes for this day</label>' +
+      '<textarea id="day-note" placeholder="What surprised you? What would you tell a customer?">' + esc(state.notes[d.id] || "") + "</textarea>" +
+      '<p class="small muted">Saved in this browser as you type.</p></section>' +
+      UI.panel("Keep a journal", '<p>For a permanent, dated record in <code>progress/journal.md</code>, run:</p><div class="cmd"><span>python3 fde.py log "One thing I learned today"</span></div>' +
+        '<p class="small muted">One sentence a day is enough. Write what you would tell a customer, not what the docs say.</p>') + "</div>";
+  }
+
+  // ---------------------------------------------------------------- scenarios
+
+  function allScenarios() {
+    var out = [];
+    weeks.forEach(function (w) { (w.scenarios || []).forEach(function (s) { out.push(Object.assign({ week: w.week }, s)); }); });
+    return out;
   }
   function scenarioScore(s, my) {
     var max = 0, got = 0;
@@ -428,28 +547,67 @@
     return { got: got, max: max };
   }
 
+  function viewScenarios(openId) {
+    var all = allScenarios();
+    if (!all.length) return UI.sectionHeader("Scenarios") + UI.emptyState("No scenarios yet", "");
+    var s = all.filter(function (x) { return x.id === openId; })[0];
+    if (!s) {
+      return UI.sectionHeader("Scenarios") + '<p class="muted prose">Each scenario simulates a real engagement. Write your answer as if you were sending it to the customer, score it against the rubric honestly, and only then read the model answer.</p>' +
+        '<div class="scenario-grid">' + all.map(function (x) {
+          var my = state.scenarios[x.id] || {}, sc = scenarioScore(x, my);
+          return '<a class="week-card scenario-card" data-week="' + x.week + '" href="#/scenarios/' + esc(x.id) + '"><header>' + weekTag(x.week) +
+            UI.tag(x.difficulty === "stretch" ? "Stretch" : "Core", x.difficulty === "stretch" ? "warning" : null) + "</header>" +
+            "<div><h3>" + esc(x.title) + "</h3><p>" + rich(x.customer || "") + '</p></div><div class="spacer"></div>' +
+            UI.progressBar("Self-score", sc.got, sc.max, "points") + "<footer>" + (my.answer ? UI.tag("Attempted") : UI.tag("Not attempted")) +
+            '<span class="btn btn--primary">' + (my.answer ? "Continue" : "Start") + "</span></footer></a>";
+        }).join("") + "</div>";
+    }
+    var my = state.scenarios[s.id] || {}, sc = scenarioScore(s, my);
+    var rubric = '<ul class="checklist">' + (s.rubric || []).map(function (r, i) {
+      return UI.checkRow("rub-" + i, r.criterion.replace(/[`*]/g, ""), null, r.points + " pt", !!(my.rubric || [])[i])
+        .replace('<input type="checkbox"', '<input type="checkbox" data-rubric="' + i + '"');
+    }).join("") + "</ul>";
+    var model = my.revealed ? list(s.model_answer, true) + ((s.red_flags || []).length ? "<h3>Red flags</h3>" + list(s.red_flags) : "") :
+      '<div class="locked"><p>Write and score your own answer first.</p>' + UI.button("Show the model answer", { variant: my.answer ? "primary" : "ghost", attrs: { id: "reveal-model" } }) + "</div>";
+    return '<div class="crumbs"><a href="#/scenarios">Scenarios</a> / ' + esc(s.id) + "</div>" +
+      '<section class="hero" data-week="' + s.week + '"><div><div class="row">' + weekTag(s.week) + UI.tag(s.difficulty === "stretch" ? "Stretch" : "Core") + "</div><h1>" + esc(s.title) +
+      "</h1><p>" + rich(s.customer || "") + '</p></div><div class="hero-actions">' + UI.tag(sc.got + " of " + sc.max + " points", "ink") + "</div></section>" +
+      '<div class="scenario-layout">' +
+      '<div class="stack">' + UI.panel("Brief", '<div class="prose"><p>' + rich(s.brief) + "</p></div>") +
+      UI.panel("Constraints", list(s.constraints)) + UI.panel("Your task", list(s.your_task)) + "</div>" +
+      UI.panel("Your answer", '<label for="scenario-answer" class="sr-only">Your answer</label><textarea id="scenario-answer" placeholder="Write your plan here, as you would send it to the customer.">' +
+        esc(my.answer || "") + '</textarea><p class="small muted">Saved in this browser as you type.</p>') +
+      '<div class="stack s-score">' + UI.panel("Score yourself", '<p class="small muted">Tick only what your answer clearly does.</p>' + rubric) +
+      UI.panel("Model answer", model) + "</div></div>";
+  }
+
+  // ---------------------------------------------------------------- exam
+
   function viewExam() {
-    var all = allExamQuestions();
     if (examState && examState.active) return examQuestionView();
     if (examState && examState.finished) return examResultView();
-    var counts = {};
-    all.forEach(function (q) { counts[q.domain] = (counts[q.domain] || 0) + 1; });
-    var history = state.exams.slice(-8).reverse().map(function (e) {
-      return "<tr><td>" + esc(new Date(e.ts).toLocaleString()) + "</td><td>" + e.correct + "/" + e.total + "</td><td>" + pct(e.correct, e.total) + "%</td><td>" +
-        (pct(e.correct, e.total) >= 72 ? '<span class="badge ok">At passing level</span>' : '<span class="badge warn">Below 72%</span>') + "</td></tr>";
+    var all = allExamQuestions(), byDom = {};
+    all.forEach(function (q) { byDom[q.domain] = (byDom[q.domain] || 0) + 1; });
+    var by = domainReadiness();
+    var history = state.exams.slice(-10).reverse().map(function (e) {
+      var p = pct(e.correct, e.total);
+      return "<tr><td>" + esc(new Date(e.ts).toLocaleString()) + "</td><td>" + e.correct + "/" + e.total + "</td><td>" + p + "%</td><td>" +
+        (p >= 72 ? UI.tag("At passing level", "success") : UI.tag("Below 72%", "warning")) + "</td></tr>";
     }).join("");
-    return "<h1>Mock exam</h1><p class=\"muted\">Scenario-based questions written in the style of the " + esc(program.exam.name) + ". " + esc(program.exam.format) + "</p>" +
-      '<div class="grid grid-2"><div class="card"><h2>Set up an attempt</h2>' +
-      '<p><label for="exam-domain">Domain</label><br><select id="exam-domain"><option value="all">All domains (' + all.length + " questions)</option>" +
-      program.exam.domains.map(function (d) { return '<option value="' + d.n + '">' + d.n + ". " + esc(d.name) + " (" + (counts[d.n] || 0) + ")</option>"; }).join("") + "</select></p>" +
-      '<p><label for="exam-count">Number of questions</label><br><input type="number" id="exam-count" min="1" max="' + all.length + '" value="' + Math.min(30, all.length) + '"></p>' +
-      '<p><label><input type="checkbox" id="exam-timed" checked> Timed: 2 minutes per question, like the real exam</label></p>' +
-      '<button class="primary" id="exam-start"' + (all.length ? "" : " disabled") + ">Start</button>" +
-      (all.length ? "" : '<p class="small muted">Questions appear once the week files load.</p>') + "</div>" +
-      '<div class="card"><h2>Exam blueprint</h2><table><thead><tr><th>Domain</th><th>Weight</th></tr></thead><tbody>' +
-      program.exam.domains.map(function (d) { return "<tr><td>" + d.n + ". " + esc(d.name) + "</td><td>" + d.weight + "%</td></tr>"; }).join("") +
-      '</tbody></table><p class="small muted" style="margin-top:0.6rem">' + esc(program.exam.note) + ' <a href="' + esc(program.exam.guide_url) + '" target="_blank" rel="noopener">Read the official exam guide (PDF)</a>.</p></div></div>' +
-      (history ? '<div class="card" style="margin-top:1rem"><h2>Your attempts</h2><table><thead><tr><th>When</th><th>Score</th><th>Percent</th><th>Status</th></tr></thead><tbody>' + history + "</tbody></table></div>" : "");
+    var setup = UI.panel("New attempt",
+      '<div class="field"><label for="exam-domain">Domain</label><select id="exam-domain"><option value="all">All domains (' + all.length + " questions)</option>" +
+      program.exam.domains.map(function (d) { return '<option value="' + d.n + '">' + d.n + ". " + esc(d.name) + " (" + (byDom[d.n] || 0) + ")</option>"; }).join("") + "</select></div>" +
+      '<div class="field"><label for="exam-count">Number of questions</label><input type="number" id="exam-count" min="1" max="' + all.length + '" value="' + Math.min(30, all.length) + '"></div>' +
+      '<p class="check-inline"><input type="checkbox" id="exam-timed" checked><label for="exam-timed">Timed: 2 minutes per question, like the real exam</label></p>' +
+      UI.button("Start the exam", { attrs: { id: "exam-start", disabled: !all.length } }));
+    var blueprint = UI.panel("Exam blueprint", '<table class="data"><thead><tr><th>Domain</th><th>Weight</th><th>Your score</th></tr></thead><tbody>' +
+      program.exam.domains.map(function (d) {
+        var x = by[d.n] || {};
+        return "<tr><td>" + d.n + ". " + esc(d.name) + "</td><td>" + d.weight + "%</td><td>" + (x.t ? pct(x.c, x.t) + "%" : "—") + "</td></tr>";
+      }).join("") + '</tbody></table><p class="small muted">' + esc(program.exam.format) + "</p>");
+    var about = UI.panel("About this exam", '<p class="small">' + esc(program.exam.note) + '</p><p><a href="' + esc(program.exam.guide_url) + '" target="_blank" rel="noopener">Read the official exam guide (PDF)</a></p>');
+    return UI.sectionHeader("Mock exam") + '<div class="exam-top">' + setup + blueprint + about + "</div>" +
+      (history ? '<div style="margin-top:var(--s5)">' + UI.panel("Your attempts", '<div class="table-wrap"><table class="data"><thead><tr><th>When</th><th>Score</th><th>Percent</th><th>Status</th></tr></thead><tbody>' + history + "</tbody></table></div>") + "</div>" : "");
   }
   function startExam() {
     var dom = document.getElementById("exam-domain").value;
@@ -463,17 +621,25 @@
   }
   function examQuestionView() {
     var e = examState, q = e.qs[e.i];
-    var dots = e.qs.map(function (_, i) { return '<span class="' + (e.answers[i] != null ? "answered" : "") + (i === e.i ? " current" : "") + '"></span>'; }).join("");
     var opts = q.options.map(function (o, oi) {
       var id = "eo" + oi;
       return '<label class="opt" for="' + id + '"><input type="radio" name="exam-opt" id="' + id + '" value="' + oi + '"' + (e.answers[e.i] === oi ? " checked" : "") + "><span>" + rich(o) + "</span></label>";
     }).join("");
-    return '<div class="card"><div class="spread"><span class="eyebrow">Question ' + (e.i + 1) + " of " + e.qs.length + " · " + esc(q.scenario || domainName(q.domain)) + "</span>" +
-      (e.timed ? '<span class="timer" id="exam-timer" aria-live="off"></span>' : "") + '</div><div class="exam-progress" aria-hidden="true">' + dots + "</div>" +
-      '<fieldset style="border:0;padding:0;margin:0"><legend class="exam-q">' + rich(q.q) + "</legend>" + opts + "</fieldset>" +
-      '<div class="spread" style="margin-top:1rem"><div class="row"><button id="exam-prev"' + (e.i === 0 ? " disabled" : "") + ">Previous</button>" +
-      '<button id="exam-next"' + (e.i === e.qs.length - 1 ? " disabled" : "") + ">Next</button></div>" +
-      '<button class="primary" id="exam-finish">Finish and score</button></div></div>';
+    var answered = Object.keys(e.answers).length;
+    var map = '<div class="qmap">' + e.qs.map(function (_, i) {
+      return '<button type="button" data-jump="' + i + '"' + (e.answers[i] != null ? ' class="answered"' : "") + (i === e.i ? ' aria-current="true"' : "") +
+        ' aria-label="Question ' + (i + 1) + (e.answers[i] != null ? ", answered" : "") + '">' + (i + 1) + "</button>";
+    }).join("") + "</div>";
+    return UI.sectionHeader("Mock exam") + '<div class="exam-layout">' +
+      UI.panel("Question " + (e.i + 1) + " of " + e.qs.length,
+        '<div class="row" style="margin-bottom:var(--s4)">' + UI.tag(domainName(q.domain)) + (q.scenario ? UI.tag(q.scenario) : "") + "</div>" +
+        '<fieldset style="border:0;padding:0;margin:0"><legend class="exam-q">' + rich(q.q) + "</legend>" + opts + "</fieldset>" +
+        '<div class="spread" style="margin-top:var(--s5)"><div class="row">' +
+        UI.button("Previous", { variant: "ghost", attrs: { id: "exam-prev", disabled: e.i === 0 } }) +
+        UI.button("Next", { variant: "dark", icon: "arrow", attrs: { id: "exam-next", disabled: e.i === e.qs.length - 1 } }) + "</div></div>") +
+      '<aside class="aside">' + UI.panel("Your attempt", (e.timed ? '<p class="timer" id="exam-timer" aria-live="off"></p>' : "") +
+        '<p class="small muted">' + answered + " of " + e.qs.length + " answered. Select a number to jump to a question.</p>" + map +
+        '<div style="margin-top:var(--s5)">' + UI.button("Finish and score", { block: true, attrs: { id: "exam-finish" } }) + "</div>") + "</aside></div>";
   }
   function finishExam() {
     var e = examState;
@@ -495,29 +661,34 @@
     var e = examState, p = pct(e.correct, e.qs.length);
     var doms = Object.keys(e.by).map(function (k) {
       var x = e.by[k], pp = pct(x.c, x.t);
-      return '<div class="domain-bar"><div><div class="label">' + k + ". " + esc(domainName(parseInt(k, 10))) + "</div>" + meter(pp, pp >= 72) + '</div><div class="small">' + x.c + "/" + x.t + "</div></div>";
+      return '<div class="domain' + (pp >= 72 ? " is-ready" : "") + '"><div class="progress-head"><span>' + k + ". " + esc(domainName(parseInt(k, 10))) + "</span><span>" + x.c + "/" + x.t + "</span></div>" +
+        '<div class="progress"><span style="width:' + pp + '%"></span></div></div>';
     }).join("");
     var review = e.qs.map(function (q, i) {
       var a = e.answers[i], ok = a === q.answer;
-      return '<div class="quiz-q"><div class="row"><span class="badge ' + (ok ? "ok" : "bad") + '">' + (ok ? "Correct" : a == null ? "Skipped" : "Incorrect") + "</span>" +
-        '<span class="small muted">Task ' + esc(q.task || "") + " · " + esc(q.scenario || "") + "</span></div><p style=\"margin-top:0.4rem\"><strong>" + rich(q.q) + "</strong></p>" +
-        (a != null && !ok ? '<p class="small"><span class="badge bad">Your answer</span> ' + rich(q.options[a]) + "</p>" : "") +
-        '<p class="small"><span class="badge ok">Correct answer</span> ' + rich(q.options[q.answer]) + '</p><div class="why">' + rich(q.why || "") + "</div></div>";
+      return '<div class="quiz-q"><div class="row">' + (ok ? UI.tag("Correct", "success") : UI.tag(a == null ? "Skipped" : "Incorrect", "danger")) +
+        UI.tag(domainName(q.domain)) + "</div><p><strong>" + rich(q.q) + "</strong></p>" +
+        (a != null && !ok ? '<p class="small">Your answer: ' + rich(q.options[a]) + "</p>" : "") +
+        '<p class="small">Correct answer: ' + rich(q.options[q.answer]) + '</p><div class="why">' + rich(q.why || "") + "</div></div>";
     }).join("");
-    return '<div class="grid grid-2"><div class="card"><div class="eyebrow">Result</div><div class="big-number">' + p + "%</div>" + meter(p, p >= 72) +
-      "<p style=\"margin-top:0.6rem\">" + e.correct + " of " + e.qs.length + " correct. " + (p >= 72 ? "That's at or above the passing line." : "The passing line is about 72%. Review the explanations below, then revisit the matching days.") + "</p>" +
-      '<button class="primary" id="exam-again">New attempt</button></div><div class="card"><h2>By domain</h2>' + doms + "</div></div>" +
-      '<div class="card" style="margin-top:1rem"><h2>Review every question</h2>' + review + "</div>";
+    return UI.sectionHeader("Mock exam result") + '<div class="exam-top">' +
+      UI.panel("Score", '<div class="score">' + p + "%</div><p>" + e.correct + " of " + e.qs.length + " correct. " +
+        (p >= 72 ? "That's at or above the passing line." : "The passing line is about 72%. Review the explanations, then revisit the matching days.") + "</p>" +
+        UI.button("New attempt", { attrs: { id: "exam-again" } })) +
+      UI.panel("By domain", doms) + "</div>" +
+      '<h2 style="margin:var(--s6) 0 var(--s4)">Review every question</h2><div class="review-grid">' + review + "</div>";
   }
 
+  // ---------------------------------------------------------------- references
+
   function viewReferences() {
-    return '<h1>References</h1><p class="muted">Every link was checked on 8 December 2026. Each day\'s page lists the subset to study that day, in order.</p>' +
-      '<div class="card md" id="refs-md"><p class="muted">Loading <code>docs/REFERENCES.md</code>...</p></div>';
+    return UI.sectionHeader("References") + '<p class="muted prose">Every link was checked on 8 December 2026. Each day\'s Learn tab lists the subset to study that day, in order.</p>' +
+      '<section class="panel"><div class="md" id="refs-md"><p class="muted">Loading <code>docs/REFERENCES.md</code>...</p></div></section>';
   }
   function loadReferencesMarkdown() {
     fetch("../docs/REFERENCES.md", { cache: "no-store" }).then(function (r) { return r.text(); }).then(function (md) {
       var el = document.getElementById("refs-md");
-      if (el) el.innerHTML = renderMarkdown(md);
+      if (el) el.innerHTML = renderMarkdown(md.replace(/^# .*\n/, ""));
     }).catch(function () {
       var el = document.getElementById("refs-md");
       if (el) el.innerHTML = "<p>Couldn't load the file. Open <code>docs/REFERENCES.md</code> directly.</p>";
@@ -525,18 +696,18 @@
   }
   // A small Markdown renderer for headings, lists, links, bold, and code.
   function renderMarkdown(md) {
-    var out = [], list = null;
+    var out = [], lst = null;
     function inline(s) {
       return esc(s)
         .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, function (_, t, u) { return '<a href="' + u.replace(/&amp;/g, "&") + '" target="_blank" rel="noopener">' + t + "</a>"; })
         .replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     }
-    function close() { if (list) { out.push("</" + list + ">"); list = null; } }
+    function close() { if (lst) { out.push("</" + lst + ">"); lst = null; } }
     md.split("\n").forEach(function (line) {
       var m;
-      if ((m = line.match(/^(#{1,3})\s+(.*)/))) { close(); out.push("<h" + m[1].length + ">" + inline(m[2]) + "</h" + m[1].length + ">"); }
-      else if ((m = line.match(/^\s*[-*]\s+(.*)/))) { if (list !== "ul") { close(); out.push("<ul>"); list = "ul"; } out.push("<li>" + inline(m[1]) + "</li>"); }
-      else if ((m = line.match(/^\s*\d+\.\s+(.*)/))) { if (list !== "ol") { close(); out.push("<ol>"); list = "ol"; } out.push("<li>" + inline(m[1]) + "</li>"); }
+      if ((m = line.match(/^(#{1,3})\s+(.*)/))) { close(); out.push("<h" + (m[1].length + 1) + ">" + inline(m[2]) + "</h" + (m[1].length + 1) + ">"); }
+      else if ((m = line.match(/^\s*[-*]\s+(.*)/))) { if (lst !== "ul") { close(); out.push("<ul>"); lst = "ul"; } out.push("<li>" + inline(m[1]) + "</li>"); }
+      else if ((m = line.match(/^\s*\d+\.\s+(.*)/))) { if (lst !== "ol") { close(); out.push("<ol>"); lst = "ol"; } out.push("<li>" + inline(m[1]) + "</li>"); }
       else if (line.trim() === "") { close(); }
       else { close(); out.push("<p>" + inline(line) + "</p>"); }
     });
@@ -544,84 +715,170 @@
     return out.join("\n");
   }
 
+  // ---------------------------------------------------------------- progress
+
   function viewProgress() {
-    var rows = days.filter(function (d) { return d.lab; }).map(function (d) {
+    var labs = days.filter(function (d) { return d.lab; });
+    var passing = labs.filter(labPassed).length;
+    var qs = quizStats();
+    var overall = Math.round(days.reduce(function (a, d) { return a + dayScore(d); }, 0) / Math.max(1, days.length));
+    var n = programDay();
+    var behind = n == null ? 0 : labs.filter(function (d) { return d.day_number < n && !labPassed(d); }).length;
+    var rows = labs.map(function (d) {
       var r = labStatus(d) || {};
-      var badge = r.status === "passed" ? '<span class="badge ok">Passed</span>' : r.status === "in_progress" ? '<span class="badge warn">In progress</span>' : '<span class="badge">Not started</span>';
-      return '<tr><td><a href="#/day/' + d.id + '">' + d.id + "</a></td><td>" + esc(d.title) + "</td><td>" + (r.total ? r.passed + "/" + r.total : "—") + "</td><td>" + badge +
+      var tag = r.status === "passed" ? UI.tag("Passed", "success") : r.status === "in_progress" ? UI.tag("In progress", "warning") : UI.tag("Not started");
+      return '<tr><td><a href="' + dayHref(d, "lab") + '">Day ' + d.day_number + "</a></td><td>" + esc(d.title) + "</td><td>" + (r.total ? r.passed + "/" + r.total : "—") + "</td><td>" + tag +
         "</td><td>" + esc(r.runs || 0) + "</td><td>" + esc(r.first_passed ? r.first_passed.replace("T", " ") : "—") + "</td></tr>";
     }).join("");
-    return "<h1>Progress</h1>" +
-      '<div class="card"><div class="spread"><h2>Lab test results</h2><span class="small muted">From <code>progress/progress.json</code>, written by <code>fde.py</code></span></div>' +
-      '<table><thead><tr><th>Lab</th><th>Title</th><th>Tests</th><th>Status</th><th>Runs</th><th>First passed</th></tr></thead><tbody>' + rows + "</tbody></table></div>" +
-      '<div class="card" style="margin-top:1rem"><h2>Activity</h2>' + activityChart() + "</div>" +
-      '<div class="grid grid-2" style="margin-top:1rem"><div class="card"><h2>Schedule</h2><p>Start date: <strong>' + esc(startDate() || "not set") + "</strong>" + (serverStart ? " (from <code>fde.py start</code>)" : "") + "</p>" +
-      '<div class="row"><label for="start-date" class="sr-only">Start date</label><input type="date" id="start-date" value="' + esc(startDate() || "") + '"><button id="set-start">Save start date</button></div>' +
-      '<p class="small muted">A date set with <code>python3 fde.py start</code> takes priority over this one.</p></div>' +
-      '<div class="card"><h2>Back up your browser progress</h2><p class="small muted">Checklists, quiz answers, scenario answers, and mock exams live in this browser. Export them to move to another machine.</p>' +
-      '<div class="row"><button id="export">Export</button><label class="btn" for="import-file">Import</label><input type="file" id="import-file" accept="application/json" class="sr-only">' +
-      '<button id="reset-all" class="ghost">Reset browser progress</button></div></div></div>';
+    return UI.sectionHeader("Progress") +
+      '<div class="stats">' + UI.statTile(overall + "%", "Overall progress") +
+        UI.statTile(days.filter(dayDone).length + " / " + days.length, "Days complete") +
+        UI.statTile(passing + " / " + labs.length, "Labs passing") +
+        UI.statTile(qs.answered ? pct(qs.correct, qs.answered) + "%" : "—", "Quiz accuracy (" + qs.answered + " answered)") +
+        UI.statTile(state.exams.length, "Mock exams taken") +
+        UI.statTile(n == null ? "—" : behind ? behind + " behind" : "On track", "Schedule") + "</div>" +
+      '<div class="progress-layout">' +
+      UI.panel("Lab test results", '<div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Lab</th><th>Tests</th><th>Status</th><th>Runs</th><th>First passed</th></tr></thead><tbody>' +
+        rows + '</tbody></table></div><p class="small muted">From <code>progress/progress.json</code>, written by <code>fde.py</code>.</p>') +
+      UI.panel("Activity", activityChart()) + "</div>";
   }
   function activityChart() {
-    // Counts lab test runs per program day from progress.json history, if any.
+    // Counts lab test runs per calendar day from progress.json history, if any.
     var hist = (window.__fdeHistory || []);
-    if (!hist.length) return '<p class="muted">No test runs yet. Run <code>python3 fde.py test w1d1</code> to get started.</p>';
+    if (!hist.length) return UI.emptyState("No test runs yet", "Run python3 fde.py and save a lab file.");
     var byDate = {};
     hist.forEach(function (h) { var d = h.ts.slice(0, 10); byDate[d] = (byDate[d] || 0) + 1; });
     var keys = Object.keys(byDate).sort().slice(-21);
     var max = Math.max.apply(null, keys.map(function (k) { return byDate[k]; }));
-    var w = 640, h = 140, bw = Math.floor((w - 20) / Math.max(keys.length, 1)) - 4;
+    var w = 420, h = 200, bw = Math.floor((w - 20) / Math.max(keys.length, 1)) - 4;
     var bars = keys.map(function (k, i) {
       var bh = Math.max(2, Math.round((h - 30) * byDate[k] / max));
       var x = 10 + i * (bw + 4);
-      return '<rect x="' + x + '" y="' + (h - 20 - bh) + '" width="' + bw + '" height="' + bh + '" rx="3" fill="var(--accent)"><title>' + k + ": " + byDate[k] + ' test runs</title></rect>' +
+      return '<rect x="' + x + '" y="' + (h - 20 - bh) + '" width="' + bw + '" height="' + bh + '" rx="4" fill="var(--ink)"><title>' + k + ": " + byDate[k] + " test runs</title></rect>" +
         '<text x="' + (x + bw / 2) + '" y="' + (h - 6) + '" text-anchor="middle">' + k.slice(5) + "</text>";
     }).join("");
-    return '<svg viewBox="0 0 ' + w + " " + h + '" width="100%" role="img" aria-label="Test runs per day for the last ' + keys.length + ' active days">' + bars + "</svg>";
+    return '<svg class="chart" viewBox="0 0 ' + w + " " + h + '" width="100%" role="img" aria-label="Test runs per day for the last ' + keys.length + ' active days">' + bars + "</svg>";
+  }
+
+  // ---------------------------------------------------------------- settings and help
+
+  function viewSettings() {
+    return UI.sectionHeader("Settings") + '<div class="settings">' +
+      UI.panel("Profile", '<div class="field"><label for="set-name">Display name</label><input type="text" id="set-name" value="' + esc(state.settings.name) + '" placeholder="Learner"></div>' +
+        '<p class="small muted">Shown in the top bar. Stored only in this browser.</p>' + UI.button("Save name", { attrs: { id: "save-name" } })) +
+      UI.panel("Schedule", "<p>Start date: <strong>" + esc(startDate() || "not set") + "</strong>" + (serverStart ? " (from <code>fde.py</code>)" : "") + "</p>" +
+        '<div class="field"><label for="start-date">New start date</label><input type="date" id="start-date" value="' + esc(startDate() || "") + '"></div>' +
+        UI.button("Save start date", { attrs: { id: "set-start" } }) +
+        '<p class="small muted">A date set with <code>python3 fde.py start</code> takes priority over this one.</p>') +
+      UI.panel("Back up your browser progress", '<p class="small muted">Checklists, quiz answers, scenario answers, notes, and mock exams live in this browser. Export them to move to another browser or machine.</p>' +
+        '<div class="row">' + UI.button("Export", { variant: "dark", attrs: { id: "export" } }) +
+        '<label class="btn btn--ghost" for="import-file">Import</label><input type="file" id="import-file" accept="application/json" class="sr-only">' +
+        UI.button("Reset browser progress", { variant: "ghost", attrs: { id: "reset-all" } }) + "</div>") + "</div>";
+  }
+
+  function viewHelp() {
+    return UI.sectionHeader("How it works") + '<div class="settings">' +
+      UI.panel("The program", list(program.how_it_works) + '<p class="small muted">' + esc(program.progression_rationale) + "</p>") +
+      UI.panel("Your daily routine", list([
+        "Run `python3 fde.py` in the project folder. It opens this dashboard and reruns lab tests when you save.",
+        "Open the day from **Continue**. Read the **Brief** first: know what the customer needs before you open a doc.",
+        "Work through **Learn**, then the **Lab**, then the **Quiz**. Each tab gets a check mark when it's done.",
+        "Open the **Solution** only after you try the lab, and note one thing you'd do differently.",
+        "Write one sentence in **Notes** or with `python3 fde.py log`."
+      ], true)) +
+      UI.panel("Academy " + program.academy.path_name, '<p class="small muted">' + esc(program.academy.note) + "</p>" +
+        '<ul class="checklist path">' + program.academy.courses.map(function (c) {
+          return '<li class="check-row"><span class="meta">' + c.n + '.</span><span style="flex:1"><a href="' + esc(c.url) + '" target="_blank" rel="noopener">' + esc(c.title) + "</a>" +
+            (c.access && c.access !== "public" ? '<small class="muted" style="display:block">' + esc(c.access) + "</small>" : "") + '</span><span class="meta">' + c.minutes + " min</span></li>";
+        }).join("") + "</ul>") + "</div>";
+  }
+
+  // ---------------------------------------------------------------- search
+
+  function viewSearch(q) {
+    var needle = q.trim().toLowerCase();
+    if (!needle) return UI.sectionHeader("Search") + UI.emptyState("Type in the search box", "Search day titles, stories, readings, and quiz questions.");
+    function hit(s) { return String(s || "").toLowerCase().indexOf(needle) >= 0; }
+    function mark(s) {
+      var t = String(s || "").replace(/[`*]/g, ""), i = t.toLowerCase().indexOf(needle);
+      return i < 0 ? esc(t) : esc(t.slice(0, i)) + "<mark>" + esc(t.slice(i, i + needle.length)) + "</mark>" + esc(t.slice(i + needle.length));
+    }
+    var dayHits = days.filter(function (d) { return hit(d.title) || hit((d.story || {}).ask) || hit((d.story || {}).situation); });
+    var readHits = [], quizHits = [];
+    days.forEach(function (d) {
+      (d.learn || []).forEach(function (r) { if (hit(r.title) || hit(r.why)) readHits.push({ d: d, r: r }); });
+      (d.quiz || []).forEach(function (x) { if (hit(x.q)) quizHits.push({ d: d, x: x }); });
+    });
+    function group(title, items) {
+      return items.length ? "<h2>" + title + " (" + items.length + ")</h2>" + items.join("") : "";
+    }
+    var html = group("Days", dayHits.map(function (d) {
+      return '<a class="result" href="' + dayHref(d) + '">' + mark(d.title) + "<small>Day " + d.day_number + " · " + mark((d.story || {}).ask) + "</small></a>";
+    })) + group("Readings", readHits.slice(0, 40).map(function (h) {
+      return '<a class="result" href="' + dayHref(h.d, "learn") + '">' + mark(h.r.title) + "<small>Day " + h.d.day_number + " · " + esc(h.r.source || "") + "</small></a>";
+    })) + group("Quiz questions", quizHits.slice(0, 40).map(function (h) {
+      return '<a class="result" href="' + dayHref(h.d, "quiz") + '">' + mark(h.x.q) + "<small>Day " + h.d.day_number + "</small></a>";
+    }));
+    return UI.sectionHeader('Results for "' + q + '"') + (html ? '<section class="panel results">' + html + "</section>" :
+      UI.emptyState("No matches", "Try a shorter word, such as a feature name or a customer."));
   }
 
   // ---------------------------------------------------------------- events
 
   function bind(view, parts) {
-    var main = document.getElementById("main");
-    main.querySelectorAll("[data-copy]").forEach(function (b) {
+    var root = document.getElementById("view");
+    root.querySelectorAll("[data-copy]").forEach(function (b) {
       b.addEventListener("click", function () {
         navigator.clipboard.writeText(b.getAttribute("data-copy")).then(function () { toast("Copied"); });
       });
     });
-    var setStart = document.getElementById("set-start");
-    if (setStart) setStart.addEventListener("click", function () {
-      var v = document.getElementById("start-date").value || new Date().toISOString().slice(0, 10);
-      state.startDate = v; save(); toast("Start date saved"); render();
-    });
-    main.querySelectorAll("[data-course]").forEach(function (c) {
+    root.querySelectorAll("[data-course]").forEach(function (c) {
       c.addEventListener("change", function () { state.courses[c.getAttribute("data-course")] = c.checked; save(); render(); });
     });
+    root.querySelectorAll("[data-bookmark]").forEach(function (b) {
+      b.addEventListener("click", function (e) {
+        e.preventDefault();
+        var k = b.getAttribute("data-bookmark");
+        state.bookmarks[k] = !state.bookmarks[k]; save();
+        b.setAttribute("aria-pressed", state.bookmarks[k] ? "true" : "false");
+        toast(state.bookmarks[k] ? "Bookmarked" : "Bookmark removed");
+      });
+    });
+
+    if (view === "home") {
+      root.querySelectorAll("[data-filter]").forEach(function (c) {
+        c.addEventListener("click", function () {
+          var v = c.getAttribute("data-filter");
+          homeFilter = v === "all" ? "all" : parseInt(v, 10);
+          render();
+        });
+      });
+    }
+    if (view === "week") {
+      root.querySelectorAll("[data-filter]").forEach(function (c) {
+        c.addEventListener("click", function () { location.hash = "#/week/" + c.getAttribute("data-filter").replace("week-", ""); });
+      });
+    }
 
     if (view === "day") {
       var d = dayById[parts[1]];
-      main.querySelectorAll("[data-step]").forEach(function (c) {
-        c.addEventListener("change", function () {
-          var a = state.steps[d.id] = state.steps[d.id] || [];
-          a[+c.getAttribute("data-step")] = c.checked; save(); render();
+      UI.bindTabs(root, function (id) { history.replaceState(null, "", dayHref(d, id)); });
+      function toggle(selector, attr, bucket) {
+        root.querySelectorAll(selector).forEach(function (c) {
+          c.addEventListener("change", function () {
+            var a = state[bucket][d.id] = state[bucket][d.id] || [];
+            a[+c.getAttribute(attr)] = c.checked; save(); render();
+          });
         });
-      });
-      main.querySelectorAll("[data-read]").forEach(function (c) {
-        c.addEventListener("change", function () {
-          var a = state.reads[d.id] = state.reads[d.id] || [];
-          a[+c.getAttribute("data-read")] = c.checked; save(); render();
-        });
-      });
-      main.querySelectorAll("input[data-q]").forEach(function (r) {
+      }
+      toggle("[data-step]", "data-step", "steps");
+      toggle("[data-read]", "data-read", "reads");
+      root.querySelectorAll("input[data-q]").forEach(function (r) {
         r.addEventListener("change", function () {
           var m = state.quiz[d.id] = state.quiz[d.id] || {};
           m[+r.getAttribute("data-q")] = +r.value; save(); render();
         });
       });
-      var qz = state.quiz[d.id] || {}, got = 0, n = 0;
-      (d.quiz || []).forEach(function (q, i) { if (qz[i] != null) { n++; if (qz[i] === q.answer) got++; } });
-      var qs = document.getElementById("quiz-score");
-      if (qs) qs.textContent = n ? got + " of " + n + " correct" : "";
       var qr = document.getElementById("quiz-reset");
       if (qr) qr.addEventListener("click", function () { delete state.quiz[d.id]; save(); render(); });
       var ss = document.getElementById("show-solution");
@@ -635,7 +892,7 @@
       var my = state.scenarios[sid] = state.scenarios[sid] || {};
       var ta = document.getElementById("scenario-answer");
       if (ta) ta.addEventListener("input", function () { my.answer = ta.value; save(); });
-      main.querySelectorAll("[data-rubric]").forEach(function (c) {
+      root.querySelectorAll("[data-rubric]").forEach(function (c) {
         c.addEventListener("change", function () { my.rubric = my.rubric || []; my.rubric[+c.getAttribute("data-rubric")] = c.checked; save(); render(); });
       });
       var rv = document.getElementById("reveal-model");
@@ -648,8 +905,11 @@
       var again = document.getElementById("exam-again");
       if (again) again.addEventListener("click", function () { examState = null; render(); });
       if (examState && examState.active) {
-        main.querySelectorAll('input[name="exam-opt"]').forEach(function (r) {
-          r.addEventListener("change", function () { examState.answers[examState.i] = +r.value; });
+        root.querySelectorAll('input[name="exam-opt"]').forEach(function (r) {
+          r.addEventListener("change", function () { examState.answers[examState.i] = +r.value; render(); });
+        });
+        root.querySelectorAll("[data-jump]").forEach(function (b) {
+          b.addEventListener("click", function () { examState.i = +b.getAttribute("data-jump"); render(); });
         });
         var pv = document.getElementById("exam-prev"), nx = document.getElementById("exam-next"), fin = document.getElementById("exam-finish");
         if (pv) pv.addEventListener("click", function () { examState.i--; render(); });
@@ -668,7 +928,16 @@
       }
     }
 
-    if (view === "progress") {
+    if (view === "settings") {
+      var sn = document.getElementById("save-name");
+      if (sn) sn.addEventListener("click", function () {
+        state.settings.name = document.getElementById("set-name").value.trim(); save(); toast("Name saved"); render();
+      });
+      var setStart = document.getElementById("set-start");
+      if (setStart) setStart.addEventListener("click", function () {
+        state.startDate = document.getElementById("start-date").value || new Date().toISOString().slice(0, 10);
+        save(); toast("Start date saved"); render();
+      });
       var ex = document.getElementById("export");
       if (ex) ex.addEventListener("click", function () {
         var blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
@@ -683,13 +952,46 @@
       });
       var rs = document.getElementById("reset-all");
       if (rs) rs.addEventListener("click", function () {
-        rs.textContent = "Click again to confirm";
+        rs.textContent = "Select again to confirm";
         rs.addEventListener("click", function () { state = emptyState(); save(); toast("Browser progress reset"); render(); }, { once: true });
       }, { once: true });
     }
   }
 
+  // Shell events are bound once, because the top bar and rail re-render on every view.
+  function bindShell() {
+    document.addEventListener("submit", function (e) {
+      if (!e.target.matches('[data-action="search"]')) return;
+      e.preventDefault();
+      var q = e.target.querySelector("input").value.trim();
+      location.hash = "#/search/" + encodeURIComponent(q);
+    });
+    var pop = document.getElementById("alerts");
+    function closeAlerts() {
+      if (pop.hidden) return;
+      pop.hidden = true;
+      var b = document.querySelector('[data-action="alerts"]');
+      if (b) { b.setAttribute("aria-expanded", "false"); b.focus(); }
+    }
+    document.addEventListener("click", function (e) {
+      var b = e.target.closest('[data-action="alerts"]');
+      if (b) {
+        if (pop.hidden) { renderAlerts(); pop.hidden = false; b.setAttribute("aria-expanded", "true"); var f = pop.querySelector("a"); if (f) f.focus(); }
+        else closeAlerts();
+        return;
+      }
+      if (!pop.hidden && !pop.contains(e.target)) closeAlerts();
+    });
+    pop.addEventListener("click", function (e) { if (e.target.closest("a")) pop.hidden = true; });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeAlerts(); });
+  }
+
   // ---------------------------------------------------------------- polling
+
+  function setSync() {
+    var el = document.getElementById("sync-status");
+    if (el) el.textContent = syncText;
+  }
 
   function refreshProgress(initial) {
     return fetchJSON("../progress/progress.json").then(function (p) {
@@ -697,17 +999,21 @@
       labResults = p.labs || {};
       serverStart = p.start_date || null;
       window.__fdeHistory = p.history || [];
-      document.getElementById("sync-status").textContent = "Test results updated " + (p.updated ? p.updated.replace("T", " ") : "");
-      var typing = document.activeElement && /TEXTAREA|INPUT/.test(document.activeElement.tagName) && document.activeElement.type !== "checkbox" && document.activeElement.type !== "radio";
+      syncText = "Test results updated " + (p.updated ? p.updated.replace("T", " ") : "");
+      setSync();
+      var a = document.activeElement;
+      var typing = a && /TEXTAREA|INPUT|SELECT/.test(a.tagName) && a.type !== "checkbox" && a.type !== "radio";
       if (changed && !initial && !(examState && examState.active) && !typing) render();
     }).catch(function () {
-      document.getElementById("sync-status").textContent = "No test results yet. Run python3 fde.py status.";
+      syncText = "No test results yet. Run python3 fde.py.";
+      setSync();
     });
   }
 
   function init() {
+    var view = document.getElementById("view");
     if (location.protocol === "file:") {
-      document.getElementById("main").innerHTML = '<div class="card"><h1>Start the local server</h1><p>Browsers block the dashboard from reading local files. In the project folder, run:</p><p><code>python3 fde.py serve</code></p><p>Then open <code>http://localhost:8021/dashboard/</code>.</p></div>';
+      view.innerHTML = UI.panel("Start the local server", "<p>Browsers block the dashboard from reading local files. In the project folder, run <code>python3 fde.py</code>.</p>");
       return;
     }
     fetchJSON("../curriculum/program.json").then(function (p) {
@@ -723,11 +1029,12 @@
       days.sort(function (a, b) { return a.day_number - b.day_number; });
       return refreshProgress(true);
     }).then(function () {
+      bindShell();
       render();
       window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
       setInterval(function () { refreshProgress(false); }, POLL_MS);
     }).catch(function (e) {
-      document.getElementById("main").innerHTML = '<div class="card"><h1>Couldn\'t load the curriculum</h1><p>' + esc(e.message) + "</p></div>";
+      view.innerHTML = UI.panel("Couldn't load the curriculum", "<p>" + esc(e.message) + "</p>");
     });
   }
 
