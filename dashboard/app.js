@@ -446,6 +446,19 @@
     if (view === "progress") loadJournal();
   }
 
+  // Re-renders after a tick, then puts focus and the scroll position back, so
+  // keyboard and screen reader users stay on the checkbox they changed.
+  function renderInPlace() {
+    var id = document.activeElement && document.activeElement.id;
+    var main = document.getElementById("main");
+    var y = window.scrollY, my = main ? main.scrollTop : 0;
+    render();
+    if (main) main.scrollTop = my;
+    window.scrollTo(0, y);
+    var el = id && document.getElementById(id);
+    if (el) el.focus({ preventScroll: true });
+  }
+
   // ---------------------------------------------------------------- overview
 
   function viewHome() {
@@ -817,7 +830,7 @@
       '<div class="locked"><p>Write and score your own answer first.</p>' + UI.button("Show the model answer", { variant: my.answer ? "primary" : "ghost", attrs: { id: "reveal-model" } }) + "</div>";
     return '<div class="crumbs"><a href="#/scenarios">Scenarios</a> / ' + esc(s.id) + "</div>" +
       '<section class="hero" data-week="' + s.week + '"><div><div class="row">' + weekTag(s.week) + UI.tag(s.difficulty === "stretch" ? "Stretch" : "Core") + "</div><h1>" + esc(s.title) +
-      "</h1><p>" + rich(s.customer || "") + '</p></div><div class="hero-actions">' + UI.tag(sc.got + " of " + sc.max + " points", "ink") + "</div></section>" +
+      "</h1><p>" + rich(s.customer || "") + '</p></div><div class="hero-actions" id="scenario-score" aria-live="polite">' + UI.tag(sc.got + " of " + sc.max + " points", "ink") + "</div></section>" +
       '<div class="scenario-layout">' +
       '<div class="stack">' + UI.panel("Brief", '<div class="prose"><p>' + rich(s.brief) + "</p></div>") +
       UI.panel("Constraints", list(s.constraints)) + UI.panel("Your task", list(s.your_task)) + "</div>" +
@@ -1355,7 +1368,7 @@
         root.querySelectorAll(selector).forEach(function (c) {
           c.addEventListener("change", function () {
             var a = state[bucket][d.id] = state[bucket][d.id] || [];
-            a[+c.getAttribute(attr)] = c.checked; save(); render();
+            a[+c.getAttribute(attr)] = c.checked; save(); renderInPlace();
           });
         });
       }
@@ -1381,7 +1394,14 @@
       var ta = document.getElementById("scenario-answer");
       if (ta) ta.addEventListener("input", function () { my.answer = ta.value; save(); });
       root.querySelectorAll("[data-rubric]").forEach(function (c) {
-        c.addEventListener("change", function () { my.rubric = my.rubric || []; my.rubric[+c.getAttribute("data-rubric")] = c.checked; save(); render(); });
+        // Updates the score in place: a full render would move focus and the
+        // scroll position while you work down the rubric.
+        c.addEventListener("change", function () {
+          my.rubric = my.rubric || []; my.rubric[+c.getAttribute("data-rubric")] = c.checked; save();
+          var sc = scenarioScore(allScenarios().filter(function (x) { return x.id === sid; })[0] || {}, my);
+          var out = document.getElementById("scenario-score");
+          if (out) out.innerHTML = UI.tag(sc.got + " of " + sc.max + " points", "ink");
+        });
       });
       var rv = document.getElementById("reveal-model");
       if (rv) rv.addEventListener("click", function () { my.revealed = true; save(); render(); });
