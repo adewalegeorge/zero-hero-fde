@@ -50,6 +50,12 @@ save anything first. To start on a different date, run
 5. Open the solution walkthrough and the lab's `SOLUTION.md`. Note one thing you'd do differently.
 6. Log one sentence: `python3 fde.py log "Truncation hides in stop_reason, not in the text."`
 
+Days open in order. Day N opens when day N-1 is complete: its lab tests pass,
+if it has a lab, and every quiz question is answered. Until then, the dashboard
+shows only the day's brief, and `fde.py test`, `watch`, and `day` tell you what's
+missing. A week's customer scenarios open with its review day, and the mock exam
+opens after day 7.
+
 Days 6 and 13 are scenario drills, day 20 is the capstone, and days 7, 14, and 21
 are reviews. On review days, attempt the week's customer scenarios in the
 dashboard and take a mock exam.
@@ -92,8 +98,12 @@ Live calls cost money. The default model is `claude-opus-5-5`.
 
 - `progress/progress.json`: lab test results, written by `fde.py`.
 - `progress/journal.md`: your log entries.
-- Your browser's local storage: checklists, quiz answers, scenario answers, and
-  mock exams. Back them up from the dashboard's **Progress** page with **Export**.
+- `progress/state.json`: checklists, quiz answers, scenario answers, notes, and
+  mock exams. The dashboard keeps them in your browser's local storage and copies
+  them here as you work, so `fde.py` can check the day locks. When you open the
+  dashboard, the newer of the two copies wins, so you can switch browsers without
+  losing work. You can also back them up from **Settings** with
+  **Export**.
 
 ## About the sources
 

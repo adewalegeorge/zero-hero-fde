@@ -34,6 +34,8 @@ PROGRESS_DIR = os.path.join(ROOT, "progress")
 PROGRESS_FILE = os.path.join(PROGRESS_DIR, "progress.json")
 JOURNAL_FILE = os.path.join(PROGRESS_DIR, "journal.md")
 PLAN_FILE = os.path.join(PROGRESS_DIR, "plan.json")
+STATE_FILE = os.path.join(PROGRESS_DIR, "state.json")
+STATE_MAX_BYTES = 5 * 1024 * 1024
 TOTAL_DAYS = 21
 
 USE_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
@@ -182,6 +184,75 @@ def program_day(progress, today=None):
     return (today - datetime.date.fromisoformat(start)).days + 1
 
 
+def load_quiz_answers():
+    """Returns {day_id: {question_index: answer}} from the dashboard's saved state."""
+    try:
+        with open(STATE_FILE) as f:
+            quiz = json.load(f).get("quiz")
+        return quiz if isinstance(quiz, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+# ---------------------------------------------------------------------------
+# Progression
+#
+# A day qualifies when its lab tests pass (if it has a lab) and every quiz
+# question is answered. Day N opens when every day before it qualifies. The
+# dashboard applies the same rule in app.js.
+
+
+def day_gaps(day, progress, quiz):
+    """Returns what's left before a day qualifies, as phrases. Empty means it qualifies."""
+    gaps = []
+    lab = day.get("lab")
+    if lab:
+        entry = progress["labs"].get(lab["id"], {})
+        if entry.get("status") != "passed":
+            gaps.append("pass its lab tests" + (
+                " (%d of %d pass)" % (entry["passed"], entry["total"]) if entry.get("total") else ""))
+    total = len(day.get("quiz") or [])
+    answered = len(quiz.get(day["id"]) or {})
+    if answered < total:
+        gaps.append("answer every quiz question in the dashboard (%d of %d answered)" % (answered, total))
+    return gaps
+
+
+def lock_reason(day, days=None, progress=None, quiz=None):
+    """Returns why a day is locked, or None if it's open."""
+    days = days if days is not None else load_days()
+    progress = progress if progress is not None else load_progress()
+    quiz = quiz if quiz is not None else load_quiz_answers()
+    n = day["day_number"]
+    for earlier in sorted(days.values(), key=lambda d: d["day_number"]):
+        if earlier["day_number"] >= n:
+            break
+        gaps = day_gaps(earlier, progress, quiz)
+        if gaps:
+            text = "Day %d is locked. It opens when day %d is complete." % (n, n - 1)
+            if earlier["day_number"] != n - 1:
+                text += " Day %d isn't complete yet." % earlier["day_number"]
+            return text + " To finish day %d, %s." % (earlier["day_number"], " and ".join(gaps))
+    return None
+
+
+def next_day_note(lab_id, progress):
+    """After a lab passes, says whether the next day is open or what's still missing."""
+    days = load_days()
+    day = days.get(lab_id)
+    if not day:
+        return None
+    following = next((d for d in days.values() if d["day_number"] == day["day_number"] + 1), None)
+    if not following:
+        return None
+    reason = lock_reason(following, days, progress)
+    if reason is None:
+        return green("Day %d is open." % following["day_number"])
+    if lock_reason(day, days, progress) is None:
+        return yellow("Answer the day %d quiz in the dashboard to open day %d." % (day["day_number"], following["day_number"]))
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Running tests
 
@@ -278,6 +349,9 @@ def cmd_start(args):
 def print_day(day, progress):
     print()
     print(bold("%s  Day %s: %s" % (day["id"].upper(), day.get("day_number", "?"), day["title"])))
+    reason = lock_reason(day, progress=progress)
+    if reason:
+        print(yellow(reason))
     print(dim("%s · about %s hours · exam tasks: %s" % (
         day.get("type", "lab"), day.get("hours", "?"), ", ".join(day.get("exam_tasks", [])) or "none")))
     story = day.get("story") or {}
@@ -356,6 +430,7 @@ def cmd_test(args):
     lab_id, path = resolve_lab(args[0])
     if not lab_id:
         return 2
+    print_lock(lab_id)
     result = run_lab(lab_id, path, verbose=True)
     progress = load_progress()
     record(progress, lab_id, result)
@@ -365,7 +440,20 @@ def cmd_test(args):
                                            status_label(result["status"])))
     if result["status"] == "passed":
         print(green("Lab complete. Read SOLUTION.md in the lab folder to compare approaches."))
+        note = next_day_note(lab_id, progress)
+        if note:
+            print(note)
     return 0 if result["status"] == "passed" else 1
+
+
+def print_lock(lab_id):
+    """Prints why a lab's day is locked. You can still run its tests."""
+    day = load_days().get(lab_id)
+    reason = day and lock_reason(day)
+    if reason:
+        print(yellow(reason))
+        print(dim("You can still run the tests. The dashboard opens the day once the earlier days are complete."))
+    return reason
 
 
 def cmd_status(args):
@@ -456,8 +544,17 @@ def cmd_watch(args):
             print("         " + red("x ") + failure["test"] + dim("  " + failure["message"]))
         if result["status"] == "passed":
             print("         " + green("All tests pass. Open SOLUTION.md to compare approaches."))
+        day = load_days().get(lab_id)
+        reason = day and lock_reason(day, progress=progress)
+        if reason:
+            print("         " + yellow(reason))
+        elif result["status"] == "passed":
+            note = next_day_note(lab_id, progress)
+            if note:
+                print("         " + note)
 
     if args:
+        print_lock(list(watched)[0])
         run_and_show(*list(watched.items())[0])
     try:
         while True:
@@ -472,8 +569,12 @@ def cmd_watch(args):
     return 0
 
 
-def make_server(args):
-    """Returns (httpd, url) on the first free port, or (None, None)."""
+def make_server(args, watching=False):
+    """Returns (httpd, url) on the first free port, or (None, None).
+
+    watching says whether this process also reruns tests on save, so the
+    dashboard can tell you whether saving a lab file updates your results.
+    """
     import http.server
     import socketserver
 
@@ -492,11 +593,60 @@ def make_server(args):
         def log_message(self, *a):
             pass
 
-        def do_POST(self):
-            # The only write the dashboard makes: your study plan, to progress/plan.json.
-            if self.path != "/api/plan":
-                self.send_error(404)
+        def do_GET(self):
+            if self.path != "/api/status":
+                http.server.SimpleHTTPRequestHandler.do_GET(self)
                 return
+            body = json.dumps({"watching": watching}).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            # The dashboard writes two files: your study plan and your browser progress.
+            if self.path == "/api/plan":
+                self.save_plan()
+            elif self.path == "/api/state":
+                self.save_state()
+            else:
+                self.send_error(404)
+
+        def save_state(self):
+            length = int(self.headers.get("Content-Length", 0))
+            if length > STATE_MAX_BYTES:
+                self.send_error(413, "State too large")
+                return
+            try:
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict):
+                    raise ValueError("state")
+            except ValueError:
+                self.send_error(400, "Invalid state")
+                return
+            # Refuses a copy older than the saved one, so a stale browser can't overwrite newer work.
+            try:
+                with open(STATE_FILE) as f:
+                    saved = json.load(f).get("updated") or 0
+            except (OSError, ValueError, AttributeError):
+                saved = 0
+            try:
+                incoming = float(body.get("updated") or 0)
+            except (TypeError, ValueError):
+                incoming = 0
+            if incoming < float(saved):
+                self.send_error(409, "A newer copy is already saved")
+                return
+            os.makedirs(PROGRESS_DIR, exist_ok=True)
+            tmp = STATE_FILE + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(body, f, indent=2)
+            os.replace(tmp, STATE_FILE)
+            self.send_response(204)
+            self.end_headers()
+
+        def save_plan(self):
             try:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
                 plan = {
@@ -510,6 +660,8 @@ def make_server(args):
                 }
                 if len(plan["study_days"]) != 7 or not any(plan["study_days"]):
                     raise ValueError("study_days")
+                if not plan["name"].strip():
+                    raise ValueError("name")
             except (ValueError, KeyError, TypeError):
                 self.send_error(400, "Invalid plan")
                 return
@@ -564,13 +716,16 @@ def cmd_study(args):
     n = max(1, min(program_day(progress) or 1, TOTAL_DAYS))
     day = next((d for d in load_days().values() if d.get("day_number") == n), None)
 
-    httpd, url = make_server(args)
+    httpd, url = make_server(args, watching=True)
     if httpd is None:
         return 1
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
     print()
     print(bold("Day %d of %d" % (n, TOTAL_DAYS)) + ("  " + day["title"] if day else ""))
+    reason = day and lock_reason(day, progress=progress)
+    if reason:
+        print(yellow(reason))
     lab = (day or {}).get("lab") or {}
     if lab.get("path"):
         print("Lab:        %s" % bold(os.path.join(lab["path"], "exercise.py")))
@@ -579,7 +734,7 @@ def cmd_study(args):
     if not load_plan():
         print(yellow("New here? The dashboard opens on a short setup screen that builds your schedule."))
     print(dim("Your progress saves automatically: test results to progress/progress.json, "
-              "checklists and quiz answers in your browser."))
+              "and checklists and quiz answers to progress/state.json."))
     print()
     open_browser(url, args)
     try:

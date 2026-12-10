@@ -18,7 +18,8 @@ html { scroll-behavior: smooth; }
 .spread { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); flex-wrap: wrap; }
 .crumbs { font-size: var(--fs-small); color: var(--ink-muted); margin-bottom: var(--s3); }
 .crumbs a { color: inherit; }
-.sync { margin-top: var(--s6); font-size: var(--fs-small); color: var(--ink-muted); display: flex; gap: var(--s4); flex-wrap: wrap; justify-content: space-between; }
+.sync { margin-top: var(--s6); font-size: var(--fs-small); color: var(--ink-muted); display: flex; gap: var(--s2) var(--s4); flex-wrap: wrap; justify-content: space-between; }
+.sync .credit { flex-basis: 100%; padding-top: var(--s3); border-top: var(--border-soft); }
 .loading { color: var(--ink-muted); }
 
 /* Forms. */
@@ -28,6 +29,8 @@ html { scroll-behavior: smooth; }
 .ui textarea { width: 100%; min-height: 220px; resize: vertical; line-height: 1.55; }
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--s4); }
 .field label { font-size: var(--fs-small); color: var(--ink-muted); }
+.field-error { margin: 0; font-size: var(--fs-small); color: var(--danger); }
+.field [aria-invalid="true"], .field[aria-invalid="true"] .daypick span { border-color: var(--danger); }
 .check-inline { display: flex; gap: var(--s2); align-items: center; }
 .check-inline input { width: 20px; height: 20px; accent-color: var(--ink); }
 
@@ -36,7 +39,7 @@ html { scroll-behavior: smooth; }
 .popover { position: absolute; z-index: 40; right: clamp(16px, 2.8vw, 56px); top: 96px; width: min(420px, 92vw); padding: var(--s5); border: var(--border); border-radius: var(--r-card); background: var(--surface); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.12); }
 .popover h2 { margin: 0 0 var(--s3); font-size: 20px; }
 .popover ul { list-style: none; padding: 0; margin: 0; }
-.popover li { padding: var(--s3) 0; border-top: var(--border-soft); }
+.popover li { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); padding: var(--s4) 0; border-top: var(--border-soft); line-height: 1.4; }
 .popover li:first-child { border-top: 0; }
 
 /* Overview grid. Narrow: stacked. Desktop: 6 columns. Wide: 8 columns, so the milestone joins the card row. */
@@ -150,6 +153,12 @@ html { scroll-behavior: smooth; }
 /* Locked content. */
 .locked { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s4); padding: var(--s6); border: var(--border-w) dashed var(--ink-muted); border-radius: var(--r-card); }
 .locked p { margin: 0; max-width: 60ch; }
+.locked + .day-locked { margin-top: var(--s5); }
+.tag .icon { width: 16px; height: 16px; }
+/* Locked days and scenarios stay readable but step back from open ones. */
+.day-card.is-locked, .scenario-card.is-locked { background: var(--canvas); border-style: dashed; }
+.day-card.is-locked:hover { background: var(--canvas); }
+.scenario-card.is-locked p { color: var(--ink-muted); }
 
 /* Scenarios. */
 .scenario-grid { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); }

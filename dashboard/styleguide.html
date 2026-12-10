@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Style guide · FDE learning environment</title>
+  <link rel="icon" href="ui/logo-mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="ui/tokens.css">
   <link rel="stylesheet" href="ui/components.css">
   <style>
@@ -86,7 +87,7 @@
         });
 
         $("preview").innerHTML =
-          UI.topBar({ user: "Learner", userDetail: "Day 3 of 21", alerts: 2, search: { placeholder: "Search days, readings, questions" } }) +
+          UI.topBar({ user: "Learner", userDetail: "Day 3 of 21", status: { text: "2 days behind", variant: "warning" } }) +
           UI.sectionHeader("My weeks", UI.chipGroup([
             { label: "All weeks", value: "all", pressed: true },
             { label: "Week 1", value: "1" }, { label: "Week 2", value: "2" }, { label: "Week 3", value: "3" }

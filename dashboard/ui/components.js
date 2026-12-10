@@ -24,11 +24,10 @@
     chart: '<path d="M4 20V4"/><path d="M4 20h16"/><path d="M8 16v-4"/><path d="M12 16V8"/><path d="M16 16v-6"/>',
     help: '<path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/>',
     gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5l1.6 2.2 2.7-.5.7 2.6 2.5 1.2-1 2.5 1 2.5-2.5 1.2-.7 2.6-2.7-.5L12 20.5l-1.6-2.2-2.7.5-.7-2.6L4.5 15l1-2.5-1-2.5L7 8.8l.7-2.6 2.7.5z"/>',
-    search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
-    bell: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
     bookmark: '<path d="M6.5 3.5h11v17l-5.5-4-5.5 4z"/>',
     arrow: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>'
   };
 
@@ -52,19 +51,13 @@
       '<div class="rail-spacer"></div></nav>';
   }
 
-  function searchField(opts) {
+  // A pill that summarizes your schedule and opens the alerts list.
+  // variant: success, warning, or neutral (default).
+  function statusChip(text, variant, opts) {
     opts = opts || {};
-    return '<form class="search" role="search" data-action="search">' +
-      '<label class="sr-only" for="q">Search</label>' +
-      '<input id="q" name="q" type="search" placeholder="' + esc(opts.placeholder || "Search") + '" value="' + esc(opts.value || "") + '">' +
-      '<button type="submit">' + icon("search") + '<span class="sr-only">Search</span></button></form>';
-  }
-
-  function iconButton(name, label, opts) {
-    opts = opts || {};
-    return '<button type="button" class="icon-btn"' + attrs(opts.attrs) + ' aria-label="' + esc(label) +
-      (opts.count ? ", " + esc(opts.count) + " new" : "") + '">' + icon(name) +
-      (opts.count ? '<span class="dot" aria-hidden="true"></span>' : "") + "</button>";
+    return '<button type="button" class="status-chip' + (variant ? " status-chip--" + esc(variant) : "") + '"' + attrs(opts.attrs) +
+      ' aria-haspopup="dialog" aria-expanded="false">' + icon(variant === "success" ? "check" : "clock") +
+      "<span>" + esc(text) + '</span><span class="sr-only">. Show alerts</span></button>';
   }
 
   function userChip(name, detail) {
@@ -75,10 +68,13 @@
 
   function topBar(opts) {
     opts = opts || {};
-    return '<header class="topbar"><p class="wordmark"><small>Welcome to</small>' +
-      "<span><em>Zero to hero</em> FDE</span></p>" +
-      '<div class="topbar-end">' + searchField(opts.search) +
-      iconButton("bell", "Alerts", { count: opts.alerts, attrs: { "data-action": "alerts" } }) +
+    // The mark is decorative here; the text next to it names the link.
+    return '<header class="topbar"><a class="brand" href="#/">' +
+      '<img class="brand-mark" src="ui/logo-mark.svg" alt="" width="52" height="61">' +
+      '<span class="brand-text"><span class="brand-name">Zero to hero</span><span class="brand-sub">FDE</span></span>' +
+      '<span class="sr-only">, go to overview</span></a>' +
+      '<div class="topbar-end">' +
+      (opts.status ? statusChip(opts.status.text, opts.status.variant, { attrs: { "data-action": "alerts" } }) : "") +
       userChip(opts.user || "Learner", opts.userDetail) + "</div></header>";
   }
 
@@ -225,7 +221,7 @@
   }
 
   global.UI = {
-    esc: esc, icon: icon, rail: rail, searchField: searchField, iconButton: iconButton, userChip: userChip,
+    esc: esc, icon: icon, rail: rail, statusChip: statusChip, userChip: userChip,
     topBar: topBar, chipGroup: chipGroup, sectionHeader: sectionHeader, tag: tag, button: button,
     bookmark: bookmark, progressBar: progressBar, dotStack: dotStack, weekCard: weekCard,
     lessonTable: lessonTable, panel: panel, featureCard: featureCard, tabs: tabs, statTile: statTile,

@@ -44,20 +44,24 @@
 
 /* Top bar. */
 .topbar { display: flex; align-items: center; gap: var(--s4); margin-bottom: var(--s6); }
-.wordmark { display: flex; align-items: baseline; gap: var(--s2); margin: 0; font-weight: 500; white-space: nowrap; }
-.wordmark small { font-size: var(--fs-small); color: var(--ink-muted); font-weight: 400; }
-.wordmark span { font-size: 26px; letter-spacing: -0.01em; }
-.wordmark em { font-style: normal; color: var(--accent-text); }
+/* Logo: the mark from ui/logo-mark.svg, with the wordmark as live Nunito text. */
+.brand { display: inline-flex; align-items: center; gap: var(--s3); color: var(--ink); text-decoration: none; white-space: nowrap; border-radius: var(--r-control); }
+.ui a.brand { color: var(--ink); text-decoration: none; }
+.brand-mark { display: block; width: 52px; height: auto; flex: none; }
+.brand-text { display: flex; flex-direction: column; align-items: stretch; gap: 2px; }
+.brand-name { font-size: 28px; font-weight: 850; line-height: 1; letter-spacing: -0.01em; color: #2B2B2B; }
+.brand-sub { display: flex; align-items: center; gap: var(--s2); font-size: 13px; font-weight: 700; letter-spacing: 0.5em; line-height: 1; color: #2B2B2B; }
+/* The rules either side of FDE, as in the logo. The trailing letter spacing is balanced by the right rule's margin. */
+.brand-sub::before, .brand-sub::after { content: ""; flex: 1; height: 3px; border-radius: 2px; background: #D9572A; }
+.brand-sub::after { margin-left: -0.5em; }
 .topbar-end { margin-left: auto; display: flex; align-items: center; gap: var(--s3); }
+.status-chip { display: inline-flex; align-items: center; gap: var(--s2); min-height: 52px; padding: 10px 20px; border: var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--ink); font: inherit; font-size: 16px; white-space: nowrap; cursor: pointer; }
+.status-chip .icon { width: 20px; height: 20px; }
+.status-chip--success { background: var(--success-bg); color: var(--success); border-color: currentColor; }
+.status-chip--warning { background: var(--warning-bg); color: var(--warning); border-color: currentColor; }
+.status-chip[aria-expanded="true"] { box-shadow: var(--focus); }
 
-.search { display: flex; align-items: center; width: min(420px, 40vw); border: var(--border); border-radius: var(--r-control); background: var(--surface); padding: 5px 5px 5px var(--s4); }
-.search input { flex: 1; border: 0; background: none; font: inherit; color: inherit; min-width: 0; }
-.search input:focus { outline: none; }
-.search:focus-within { box-shadow: var(--focus); }
-.search button { display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 10px; background: var(--accent-strong); color: #fff; cursor: pointer; }
 
-.icon-btn { position: relative; display: grid; place-items: center; width: 52px; height: 52px; border: var(--border); border-radius: var(--r-pill); background: var(--surface); color: var(--ink); cursor: pointer; }
-.icon-btn .dot { position: absolute; top: 11px; right: 13px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); }
 
 .user { display: flex; align-items: center; gap: var(--s3); }
 .avatar { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--yellow); border: var(--border); font-weight: 500; }
@@ -111,7 +115,7 @@
 
 /* Week card. */
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s5); }
-.week-card, .panel, .tag, .chip, .btn, .search, .tabs, .stat, .dots li, .icon-btn, .avatar { background-clip: padding-box; }
+.week-card, .panel, .tag, .chip, .btn, .status-chip, .tabs, .stat, .dots li, .avatar { background-clip: padding-box; }
 .week-card { display: flex; flex-direction: column; gap: var(--s5); padding: var(--s5); border: var(--border); border-radius: var(--r-card); background: var(--week, var(--surface)); min-height: 330px; }
 .week-card header { display: flex; justify-content: space-between; align-items: flex-start; }
 .week-card h3 { margin: 0; font-size: var(--fs-card); font-weight: 500; line-height: 1.2; }
@@ -173,7 +177,6 @@
 
 /* Responsive: stack the grid, then move the rail to the bottom. */
 @media (max-width: 1100px) {
-  .search { width: 240px; }
   .cards { grid-template-columns: 1fr 1fr; }
   .row-2-1 { grid-template-columns: 1fr; }
 }
@@ -187,11 +190,12 @@
   .rail-group:first-child { flex: 1; justify-content: space-around; }
   .rail a { width: 48px; height: 48px; }
   .cards { grid-template-columns: 1fr; }
-  .search { display: none; }
-  .user div, .wordmark small { display: none; }
-  .wordmark span { font-size: 22px; }
+  .user div { display: none; }
+  .brand-mark { width: 36px; }
+  .brand-name { font-size: 22px; }
   .topbar { gap: var(--s2); }
-  .icon-btn, .avatar { width: 44px; height: 44px; }
+  .avatar { width: 44px; height: 44px; }
+  .status-chip { min-height: 44px; padding: 8px 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

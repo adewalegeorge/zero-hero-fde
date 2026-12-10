@@ -17,8 +17,9 @@ at this file, `README.md`, and `docs/design/DESIGN.md`.
 1. Lock days you haven't qualified for. Day N opens when day N-1 is complete:
    its lab tests pass (if it has a lab) and every quiz question is answered.
    Locked days show their title and Brief tab only, with a lock and the reason.
-   Scenario drills unlock with their week's labs, and the mock exam unlocks
-   after day 7. Enforce this in `fde.py` too, so `watch` and `test` mention it.
+   A week's scenarios open with its review day, once that week's labs are
+   complete, and the mock exam unlocks after day 7. Enforce this in `fde.py`
+   too, so `watch` and `test` mention it.
 2. Remove the search field. With locked days, it mostly finds content you can't
    open yet, and 21 days fit in the curriculum view.
 3. Replace the bell with a status chip in the top bar, such as "On track" or

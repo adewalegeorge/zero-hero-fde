@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 540" role="img" aria-label="Zero to hero FDE">
+  <path fill="#F9BD44" d="M242 2Q250 45 292 55Q250 65 242 108Q234 65 192 55Q234 45 242 2Z"/>
+  <path fill="none" stroke="#F47A5A" stroke-width="22" stroke-linecap="round" d="M136 80Q160 98 186 122M344 80Q320 98 296 122"/>
+  <path fill="#F47A5A" d="M3 175Q95 128 205 195V412Q118 402 3 472Z"/>
+  <path fill="#D9572A" d="M223 222Q330 138 410 150Q440 155 457 172V462Q415 436 365 427V210L278 242V405L223 410Z"/>
+  <circle fill="#D9572A" cx="342" cy="313" r="11"/>
+  <path fill="#F9BD44" d="M278 372Q338 384 338 405Q336 424 300 440Q258 462 262 500Q264 522 270 538H82Q112 476 182 444Q240 420 278 406Z"/>
+</svg>

@@ -31,7 +31,7 @@ The reference solves the same problem in three ways:
 
 ```text
 ┌──────┬──────────────────────────────────────────────────────────┐
-│ rail │  top bar: wordmark ·············· search · bell · user  │
+│ rail │  top bar: logo ···················· status chip · user  │
 │      │  section header: title ··········· filter chips          │
 │ icon │  ┌──────────┐ ┌──────────┐ ┌──────────┐                  │
 │ icon │  │  card    │ │  card    │ │  card    │   3-column grid  │
@@ -48,8 +48,9 @@ The reference solves the same problem in three ways:
 - **Side rail.** A narrow, icon-only rail with eight destinations. The active
   item is a yellow rounded square. Utility items (help and settings) sit lower,
   and exit sits at the bottom.
-- **Top bar.** A small "Welcome to" lead-in and a two-tone wordmark on the left.
-  Search, notifications, and the user on the right.
+- **Top bar.** The Zero to hero FDE logo on the left, linking to the overview.
+  The mark is `dashboard/ui/logo-mark.svg`, and the wordmark is live text.
+  A schedule status chip and the user on the right.
 - **Section header.** A large title on the left and a filter chip group on the
   right, on the same baseline.
 - **Grid.** Three equal columns for cards. The lower row splits two to one: a
@@ -72,7 +73,8 @@ Friendly, confident, and calm.
 - **Dark for emphasis.** One dark card per screen marks the single most
   important suggestion.
 - **Geometric, rounded type.** A rounded geometric typeface at a few large sizes.
-  Labels are regular weight, and titles are medium weight. There's no heavy bold.
+  Labels are regular weight, and titles are medium weight. There's no heavy bold,
+  except in the logo's wordmark, which uses weight 850 to match the logo.
 
 ## Style guide
 
@@ -136,9 +138,8 @@ function in `dashboard/ui/components.js`.
 | Reference | FDE version | Builder |
 |---|---|---|
 | Icon rail with active square | Main navigation: Overview, Curriculum, Scenarios, Mock exam, References, Progress, plus Help and Settings | `rail()` |
-| Welcome wordmark | "Welcome to **Zero to hero** FDE" | `topBar()` |
-| Search field with button | Search days, readings, and quiz questions | `searchField()` |
-| Bell with dot | Schedule alerts: due today, behind schedule, failing lab | `iconButton()` |
+| Welcome wordmark | Zero to hero FDE logo: an open book whose right page is a door, with a path leading out | `topBar()` |
+| Bell with dot | Status chip, such as "On track" or "2 days behind", that opens the alerts list | `statusChip()` |
 | User chip | Your display name and current day, stored locally | `userChip()` |
 | Title with filter chips | "My weeks" with All, Week 1, Week 2, and Week 3 | `sectionHeader()`, `chipGroup()` |
 | Course card | Week card: theme tag, title, day progress, Continue | `weekCard()` |
@@ -181,7 +182,6 @@ Split each overloaded page so that each screen answers one question.
 | `#/progress` | How am I doing? | Stat tiles, lab table, activity chart |
 | `#/settings` | How do I set things up? | Display name, start date, export, import, reset |
 | `#/help` | How does this work? | Program rules, daily routine, Academy path |
-| `#/search/<q>` | Where is that? | Matching days, readings, and quiz questions |
 
 ## Wide screens
 
@@ -210,9 +210,12 @@ line length of about 75 characters.
    hours.
 6. **Next milestone card.** It picks the most useful next step: the scenario
    drill this week, the mock exam, or the weakest exam domain.
-7. **Search.** It searches day titles, readings, and quiz questions locally.
-8. **Alerts.** The bell lists due days, failing labs, and schedule slip, based on
-   `progress.json`.
+7. **Day locks.** Day N opens when day N-1 is complete: its lab tests pass, if
+   it has a lab, and every quiz question is answered. A locked day shows only its
+   title and Brief tab, with a lock and the reason. A week's scenarios open with
+   its review day, and the mock exam opens after day 7.
+8. **Alerts.** The status chip lists days behind schedule, labs in progress, and
+   today's day.
 9. **Bookmarks.** You can star days and readings, and filter by bookmarks.
 10. **Settings.** Display name, start date, theme, export and import, and reset.
 
