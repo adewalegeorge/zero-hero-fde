@@ -206,6 +206,13 @@ html { scroll-behavior: smooth; }
 /* Progress page. */
 .progress-layout { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); margin-top: var(--s5); }
 @media (min-width: 1281px) { .progress-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.time-plan { list-style: none; margin: 0 0 var(--s4); padding: 0; }
+.time-plan:last-child { margin-bottom: 0; }
+.time-plan li { display: flex; gap: var(--s3); align-items: baseline; padding: var(--s2) 0; border-top: var(--border-soft); line-height: 1.45; }
+.time-plan li:first-child { border-top: 0; }
+.time-plan-label { flex: 1; min-width: 0; }
+.time-plan-min { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ink-muted); }
+.panel h3 + .time-plan { margin-top: var(--s2); }
 .journal-layout { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); margin-top: var(--s5); align-items: start; }
 @media (min-width: 1281px) { .journal-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } }
 .journal-layout textarea { min-height: 120px; }

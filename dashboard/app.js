@@ -621,11 +621,70 @@
     return '<div class="cols">' +
       '<section class="panel story"><div class="panel-head"><h2>The story</h2></div><dl><dt>Customer</dt><dd>' + rich(story.customer || "") +
       "</dd><dt>Situation</dt><dd>" + rich(story.situation || "") + "</dd><dt>The ask</dt><dd><strong>" + rich(story.ask || "") + "</strong></dd></dl></section>" +
-      '<div class="stack">' + UI.panel("Goals", list(d.goals)) +
+      '<div class="stack">' + UI.panel("Goals", list(d.goals)) + timePlanPanel(d) +
       UI.panel("Exam tasks", '<div class="row">' + ((d.exam_tasks || []).length ? d.exam_tasks.map(function (t) {
         return UI.tag("Task " + t + " · " + domainName(parseInt(String(t).split(".")[0], 10)));
       }).join("") : '<span class="muted">None for this day.</span>') + "</div>") +
       (locked ? "" : '<div class="row">' + UI.button("Start the readings", { href: dayHref(d, "learn"), icon: "arrow" }) + "</div>") + "</div></div>";
+  }
+
+  // A suggested split of the day's hours. Readings take their listed minutes,
+  // the quiz about 2 minutes a question, and notes 10 minutes; the lab, or the
+  // review practice on review days, gets the rest.
+  function timeBlocks(d) {
+    var blocks = (d.learn || []).map(function (r) { return { label: r.title, min: r.minutes || 15, tab: "learn" }; });
+    var quizN = (d.quiz || []).length;
+    var quiz = quizN ? Math.max(5, Math.round(quizN * 2 / 5) * 5) : 0, notes = 10;
+    var used = blocks.reduce(function (a, b) { return a + b.min; }, 0) + quiz + notes;
+    var rest = Math.max(30, Math.round((d.hours || 6) * 60) - used);
+    blocks.push(d.lab ? { label: d.type === "lab" ? "Lab" : d.type === "capstone" ? "Capstone lab" : "Scenario lab", min: rest, tab: "lab" } :
+      { label: "Review practice: the week's scenarios and a mock exam", min: rest, tab: "lab" });
+    if (quiz) blocks.push({ label: "Quiz (" + quizN + " questions)", min: quiz, tab: "quiz" });
+    blocks.push({ label: "Notes and a journal line", min: notes, tab: "notes" });
+    return blocks;
+  }
+  function fmtMinutes(m) {
+    m = Math.round(m);
+    var h = Math.floor(m / 60), r = m % 60;
+    return h ? h + " h" + (r ? " " + r + " min" : "") : r + " min";
+  }
+  // Fills each study session the day spans with blocks in order. A block that
+  // doesn't fit continues in the next session.
+  function timePlan(d) {
+    var s = sched && sched[d.day_number];
+    var sessions = s && s.sessions && s.sessions.length ? s.sessions : [{ date: null, hours: d.hours || 6 }];
+    var blocks = timeBlocks(d).map(function (b) { return Object.assign({}, b); });
+    var total = blocks.reduce(function (a, b) { return a + b.min; }, 0);
+    var planned = sessions.reduce(function (a, x) { return a + x.hours; }, 0) * 60;
+    var scale = total > planned ? planned / total : 1; // When readings run over, every block shrinks to fit.
+    var out = sessions.map(function (x) { return { date: x.date, hours: x.hours, items: [] }; });
+    var bi = 0, split = false;
+    out.forEach(function (sess, si) {
+      var left = sess.hours * 60;
+      while (bi < blocks.length && (left > 0.5 || si === out.length - 1)) {
+        var b = blocks[bi], want = b.min * scale;
+        var take = si === out.length - 1 ? want : Math.min(want, left);
+        var whole = take >= want - 0.5;
+        sess.items.push({ label: b.label, tab: b.tab, min: take, note: split ? (whole ? "continued" : "") : (whole ? "" : "continues next session") });
+        left -= take;
+        if (whole) { bi++; split = false; } else { b.min = (want - take) / scale; split = true; }
+      }
+    });
+    return out;
+  }
+  function timePlanPanel(d) {
+    var sessions = timePlan(d);
+    var many = sessions.length > 1;
+    var body = sessions.map(function (sess, i) {
+      var head = many ? '<h3>Session ' + (i + 1) + (sess.date ? ", " + esc(fmt(sess.date)) : "") + ' <span class="muted">· ' + fmtMinutes(sess.hours * 60) + "</span></h3>" : "";
+      return head + '<ol class="time-plan">' + sess.items.map(function (it) {
+        return '<li><span class="time-plan-label"><a href="' + dayHref(d, it.tab) + '">' + esc(it.label) + "</a>" + (it.note ? ' <span class="small muted">(' + it.note + ")</span>" : "") + "</span>" +
+          '<span class="time-plan-min">' + fmtMinutes(it.min) + "</span></li>";
+      }).join("") + "</ol>";
+    }).join("");
+    var intro = '<p class="small muted">' + (many ? "This day spans " + sessions.length + " study sessions in your plan. " : "") +
+      "A suggested split of about " + fmtMinutes((d.hours || 6) * 60) + ". Readings use their listed times; the lab gets the rest.</p>";
+    return UI.panel("Suggested time", intro + body);
   }
 
   function tabLearn(d) {

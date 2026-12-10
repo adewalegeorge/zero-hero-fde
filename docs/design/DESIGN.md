@@ -228,7 +228,11 @@ line length of about 75 characters.
 11. **Journal.** The Progress page lists `progress/journal.md` by date, newest
     first, with each day's notes under its newest date. A form adds an entry
     through `POST /api/journal`, which writes the same file as `fde.py log`.
-12. **Settings.** Display name, start date, theme, export and import, and reset.
+12. **Suggested time.** The Brief tab splits the day's hours: readings take
+    their listed minutes, the quiz about 2 minutes a question, notes 10 minutes,
+    and the lab, or review practice on review days, the rest. When a day spans
+    more than one study session, it shows what to do in each, with dates.
+13. **Settings.** Display name, start date, theme, export and import, and reset.
 
 ## Skills the work needs
 
