@@ -232,7 +232,11 @@ line length of about 75 characters.
     their listed minutes, the quiz about 2 minutes a question, notes 10 minutes,
     and the lab, or review practice on review days, the rest. When a day spans
     more than one study session, it shows what to do in each, with dates.
-13. **Settings.** Display name, start date, theme, export and import, and reset.
+13. **Update notice.** `GET /api/status` returns a fingerprint of the
+    dashboard and curriculum files. When it changes under an open page, for
+    example after `git pull`, a bar asks you to reload. It never reloads on its
+    own, so nothing you're typing is lost.
+14. **Settings.** Display name, start date, theme, export and import, and reset.
 
 ## Skills the work needs
 

@@ -30,6 +30,7 @@
   var serverStart = null; // Start date from progress.json, if set.
   var syncText = "";
   var watching = null;    // Whether the server also reruns tests on save; null if unknown.
+  var appVersion = null;  // The server's fingerprint of the dashboard and curriculum files at load.
   var examState = null;   // The mock exam in progress.
   var homeFilter = "all";
   var reviewFilter = "all";
@@ -1514,6 +1515,17 @@
     return !(examState && examState.active) && !typing;
   }
 
+  // Asks before reloading, so an update never throws away an answer you're typing.
+  function showUpdate() {
+    var bar = document.getElementById("update-bar");
+    if (!bar || !bar.hidden) return;
+    bar.innerHTML = "<p><strong>This dashboard was updated.</strong> Reload to use the new version. " +
+      (examState && examState.active ? "Finish your mock exam first: an exam in progress isn't saved." : "Your progress is saved.") + "</p>" +
+      UI.button("Reload now", { variant: "dark", attrs: { id: "update-reload" } });
+    bar.hidden = false;
+    document.getElementById("update-reload").addEventListener("click", function () { location.reload(); });
+  }
+
   function refreshProgress(initial) {
     var labs = fetchJSON("../progress/progress.json").then(function (p) {
       var changed = JSON.stringify(p.labs || {}) !== JSON.stringify(labResults) || (p.start_date || null) !== serverStart;
@@ -1536,7 +1548,12 @@
       adoptState(s);
       return true;
     }).catch(function () { return false; });
-    return Promise.all([labs, browser]).then(function (r) {
+    // Notices when the dashboard or curriculum files change under an open page.
+    var status = initial ? Promise.resolve() : fetchJSON("../api/status").then(function (s) {
+      watching = !!s.watching;
+      if (appVersion && s.version && s.version !== appVersion) showUpdate();
+    }).catch(function () {});
+    return Promise.all([labs, browser, status]).then(function (r) {
       setSync();
       if ((r[0] || r[1]) && !initial && canRerender()) render();
     });
@@ -1570,7 +1587,7 @@
     }).then(function () {
       // Progress saved before quizDone existed: record quizzes already fully answered.
       if (markQuizzesDone()) save();
-      return fetchJSON("../api/status").then(function (s) { watching = !!s.watching; }).catch(function () {});
+      return fetchJSON("../api/status").then(function (s) { watching = !!s.watching; appVersion = s.version || null; }).catch(function () {});
     }).then(function () {
       return refreshProgress(true);
     }).then(function () {

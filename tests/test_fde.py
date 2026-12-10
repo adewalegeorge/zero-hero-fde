@@ -360,3 +360,23 @@ def test_server_adds_journal_entries(server):
     assert request(port, "POST", "/api/journal", {"text": 5}) == 400
     assert request(port, "POST", "/api/journal", ["text"]) == 400
     assert request(port, "POST", "/api/journal", {"text": "x"}, {"Origin": "https://attacker.example"}) == 403
+
+
+def test_app_version_changes_when_a_dashboard_file_changes(tmp_path):
+    (tmp_path / "dashboard").mkdir()
+    (tmp_path / "curriculum").mkdir()
+    css = tmp_path / "dashboard" / "app.css"
+    css.write_text("a {}")
+    before = fde.app_version(str(tmp_path))
+    assert fde.app_version(str(tmp_path)) == before
+    css.write_text("a { color: red; }")
+    assert fde.app_version(str(tmp_path)) != before
+
+
+def test_server_reports_the_app_version(server):
+    port, _ = server
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request("GET", "/api/status", headers={"Host": "localhost:%d" % port})
+    body = json.loads(conn.getresponse().read())
+    conn.close()
+    assert body["version"] == fde.app_version() and body["watching"] is False

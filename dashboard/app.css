@@ -206,6 +206,9 @@ html { scroll-behavior: smooth; }
 /* Progress page. */
 .progress-layout { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); margin-top: var(--s5); }
 @media (min-width: 1281px) { .progress-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.update-bar { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); align-items: center; justify-content: space-between; margin-bottom: var(--s5); padding: var(--s4) var(--s5); border: var(--border); border-radius: var(--r-card); background: var(--blue); }
+.update-bar[hidden] { display: none; }
+.update-bar p { margin: 0; line-height: 1.5; }
 .time-plan { list-style: none; margin: 0 0 var(--s4); padding: 0; }
 .time-plan:last-child { margin-bottom: 0; }
 .time-plan li { display: flex; gap: var(--s3); align-items: baseline; padding: var(--s2) 0; border-top: var(--border-soft); line-height: 1.45; }
