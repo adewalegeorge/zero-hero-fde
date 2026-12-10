@@ -81,7 +81,7 @@ dashboard and take a mock exam.
 | `python3 fde.py status` | Runs every lab and reports whether you're ahead or behind. |
 | `python3 fde.py serve` | Serves the dashboard on port 8021. |
 | `python3 fde.py verify` | Checks that every reference solution passes, and runs the tests in `tests/` for the day locks, the schedule, and the local server. Use it if something seems broken. |
-| `python3 fde.py log "note"` | Adds a dated note to `progress/journal.md`. |
+| `python3 fde.py log "note"` | Adds a dated note to `progress/journal.md`. You can also add notes, and read them all, on the dashboard's **Progress** page. |
 
 ## Optional: call the real API
 
@@ -97,7 +97,7 @@ Live calls cost money. The default model is `claude-opus-5-5`.
 ## Where your progress lives
 
 - `progress/progress.json`: lab test results, written by `fde.py`.
-- `progress/journal.md`: your log entries.
+- `progress/journal.md`: your journal entries, from `fde.py log` or the dashboard.
 - `progress/state.json`: checklists, quiz answers, scenario answers, notes, and
   mock exams. The dashboard keeps them in your browser's local storage and copies
   them here as you work, so `fde.py` can check the day locks. When you open the

@@ -36,6 +36,7 @@ JOURNAL_FILE = os.path.join(PROGRESS_DIR, "journal.md")
 PLAN_FILE = os.path.join(PROGRESS_DIR, "plan.json")
 STATE_FILE = os.path.join(PROGRESS_DIR, "state.json")
 STATE_MAX_BYTES = 5 * 1024 * 1024
+JOURNAL_MAX_CHARS = 2000
 TOTAL_DAYS = 21
 
 USE_COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
@@ -740,13 +741,16 @@ def make_server(args, watching=False):
             self.wfile.write(body)
 
         def do_POST(self):
-            # The dashboard writes two files: your study plan and your browser progress.
+            # The dashboard writes three files: your study plan, your browser
+            # progress, and your journal.
             if self.refuse_foreign_write():
                 return
             if self.path == "/api/plan":
                 self.save_plan()
             elif self.path == "/api/state":
                 self.save_state()
+            elif self.path == "/api/journal":
+                self.add_journal()
             else:
                 self.send_error(404)
 
@@ -780,6 +784,21 @@ def make_server(args, watching=False):
             with open(tmp, "w") as f:
                 json.dump(body, f, indent=2)
             os.replace(tmp, STATE_FILE)
+            self.send_response(204)
+            self.end_headers()
+
+        def add_journal(self):
+            length = int(self.headers.get("Content-Length", 0))
+            if length > 4 * JOURNAL_MAX_CHARS + 100:
+                self.send_error(413, "Entry too long")
+                return
+            try:
+                text = json.loads(self.rfile.read(length)).get("text")
+                if not isinstance(text, str) or not append_journal(text):
+                    raise ValueError("text")
+            except (ValueError, AttributeError):
+                self.send_error(400, "Write something first")
+                return
             self.send_response(204)
             self.end_headers()
 
@@ -918,21 +937,46 @@ def cmd_verify(args):
     return 0 if ok else 1
 
 
+def journal_text(text):
+    """Returns an entry as one line of at most JOURNAL_MAX_CHARS characters,
+    because each entry is one Markdown list item."""
+    return " ".join(str(text).split())[:JOURNAL_MAX_CHARS]
+
+
+def append_journal(text, now=None):
+    """Adds an entry to progress/journal.md under today's heading. The heading
+    is written once per date, with the program day when there is a schedule.
+    Returns False for an empty entry."""
+    text = journal_text(text)
+    if not text:
+        return False
+    now = now or datetime.datetime.now()
+    date = now.date().isoformat()
+    os.makedirs(PROGRESS_DIR, exist_ok=True)
+    try:
+        with open(JOURNAL_FILE) as f:
+            existing = f.read()
+    except OSError:
+        existing = ""
+    headings = [l for l in existing.splitlines() if l.startswith("## ")]
+    out = "" if existing else "# Learning journal\n\n"
+    if not (headings and headings[-1].startswith("## " + date)):
+        n = program_day(load_progress(), now.date())
+        out += "## %s%s\n\n" % (date, " (program day %d)" % n if n else "")
+        if existing:
+            out = "\n" + out
+    out += "- %s %s\n" % (now.strftime("%H:%M"), text)
+    if existing and not existing.endswith("\n"):
+        out = "\n" + out
+    with open(JOURNAL_FILE, "a") as f:
+        f.write(out)
+    return True
+
+
 def cmd_log(args):
-    if not args:
+    if not args or not append_journal(" ".join(args)):
         print('Usage: python3 fde.py log "What I learned today"')
         return 2
-    os.makedirs(PROGRESS_DIR, exist_ok=True)
-    progress = load_progress()
-    n = program_day(progress)
-    header = "## %s" % datetime.date.today().isoformat()
-    if n:
-        header += " (program day %d)" % n
-    new_file = not os.path.exists(JOURNAL_FILE)
-    with open(JOURNAL_FILE, "a") as f:
-        if new_file:
-            f.write("# Learning journal\n\n")
-        f.write("%s\n\n- %s %s\n\n" % (header, datetime.datetime.now().strftime("%H:%M"), " ".join(args)))
     print("Added to progress/journal.md")
     return 0
 

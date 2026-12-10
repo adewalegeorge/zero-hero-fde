@@ -179,7 +179,7 @@ Split each overloaded page so that each screen answers one question.
 | `#/day/<id>/notes` | What did I learn? | Notes and a journal line |
 | `#/scenarios` | Can I handle a customer? | Scenario cards, then one scenario per screen |
 | `#/exam` | Am I ready? | Readiness by domain, then the timed exam on its own screen |
-| `#/progress` | How am I doing? | Stat tiles, lab table, activity chart |
+| `#/progress` | How am I doing? | Stat tiles, lab table, activity chart, and your journal with a form to add entries |
 | `#/review` | What did I get wrong? | Quiz and mock exam questions whose latest answer is wrong, grouped by exam domain, with a retry and the explanation |
 | `#/settings` | How do I set things up? | Display name, start date, export, import, reset |
 | `#/help` | How does this work? | Program rules, daily routine, Academy path |
@@ -225,7 +225,10 @@ line length of about 75 characters.
     grouped by exam domain. A day quiz question counts toward the domain of the
     day's first exam task. You can retry each question in place; a correct
     answer takes it off the list, and a wrong one opens the explanation.
-11. **Settings.** Display name, start date, theme, export and import, and reset.
+11. **Journal.** The Progress page lists `progress/journal.md` by date, newest
+    first, with each day's notes under its newest date. A form adds an entry
+    through `POST /api/journal`, which writes the same file as `fde.py log`.
+12. **Settings.** Display name, start date, theme, export and import, and reset.
 
 ## Skills the work needs
 
