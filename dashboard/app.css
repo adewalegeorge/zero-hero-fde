@@ -206,6 +206,18 @@ html { scroll-behavior: smooth; }
 /* Progress page. */
 .progress-layout { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); margin-top: var(--s5); }
 @media (min-width: 1281px) { .progress-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.journal-layout { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); margin-top: var(--s5); align-items: start; }
+@media (min-width: 1281px) { .journal-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } }
+.journal-layout textarea { min-height: 120px; }
+.journal { list-style: none; margin: 0; padding: 0; }
+.journal > li + li { margin-top: var(--s5); padding-top: var(--s5); border-top: var(--border-soft); }
+.journal h3 { margin: 0 0 var(--s3); font-size: 17px; }
+.journal-entries { margin: 0; padding-left: 1.2em; line-height: 1.55; }
+.journal-entries li + li { margin-top: var(--s2); }
+.journal-time { font-family: var(--font-mono); font-size: 14px; color: var(--ink-muted); }
+.journal-notes { margin-top: var(--s3); padding: var(--s4); background: var(--canvas); border-radius: var(--r-control); line-height: 1.55; }
+.journal-notes p { margin: 0 0 var(--s2); }
+.journal-notes p:last-child { margin-bottom: 0; }
 .chart text { font-size: 10px; fill: var(--ink-muted); font-family: var(--font); }
 
 /* Settings and help. */

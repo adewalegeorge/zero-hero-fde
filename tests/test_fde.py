@@ -1,4 +1,4 @@
-"""Tests for the rules in fde.py: day locks, the schedule, and the local server.
+"""Tests for the rules in fde.py: day locks, the schedule, the journal, and the local server.
 
 They also check that fde.py and dashboard/logic.js agree, because the terminal
 and the dashboard must lock the same days and show the same dates.
@@ -237,6 +237,35 @@ def test_python_and_javascript_agree_on_schedules_and_locks(tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# Journal
+
+
+@pytest.fixture
+def journal(tmp_path, monkeypatch):
+    monkeypatch.setattr(fde, "PROGRESS_DIR", str(tmp_path))
+    monkeypatch.setattr(fde, "PROGRESS_FILE", str(tmp_path / "progress.json"))
+    monkeypatch.setattr(fde, "JOURNAL_FILE", str(tmp_path / "journal.md"))
+    monkeypatch.setattr(fde, "load_plan", lambda: None)
+    return tmp_path / "journal.md"
+
+
+def test_journal_writes_each_date_heading_once(journal):
+    fde.append_journal("First", datetime.datetime(2026, 12, 14, 9, 5))
+    fde.append_journal("Second", datetime.datetime(2026, 12, 14, 17, 30))
+    fde.append_journal("Next day", datetime.datetime(2026, 12, 15, 8, 0))
+    assert journal.read_text() == (
+        "# Learning journal\n\n## 2026-12-14\n\n- 09:05 First\n- 17:30 Second\n\n"
+        "## 2026-12-15\n\n- 08:00 Next day\n")
+
+
+def test_journal_entries_are_one_line(journal):
+    fde.append_journal("  two\nlines  ", datetime.datetime(2026, 12, 14, 9, 0))
+    assert journal.read_text().endswith("- 09:00 two lines\n")
+    assert not fde.append_journal(" \n ")
+    assert len(fde.journal_text("x" * 5000)) == fde.JOURNAL_MAX_CHARS
+
+
+# ---------------------------------------------------------------------------
 # Local server
 
 
@@ -247,6 +276,7 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(fde, "PROGRESS_FILE", str(tmp_path / "progress.json"))
     monkeypatch.setattr(fde, "PLAN_FILE", str(tmp_path / "plan.json"))
     monkeypatch.setattr(fde, "STATE_FILE", str(tmp_path / "state.json"))
+    monkeypatch.setattr(fde, "JOURNAL_FILE", str(tmp_path / "journal.md"))
     httpd, _ = fde.make_server(["0"])
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -310,3 +340,14 @@ def test_server_refuses_requests_for_other_host_names(server):
     assert request(port, "GET", "/api/status", headers={"Host": "attacker.example:%d" % port}) == 403
     assert request(port, "GET", "/api/status") == 200
     assert request(port, "GET", "/api/status", headers={"Host": "127.0.0.1:%d" % port}) == 200
+
+
+
+def test_server_adds_journal_entries(server):
+    port, folder = server
+    assert request(port, "POST", "/api/journal", {"text": "Learned about stop_reason"}) == 204
+    assert "Learned about stop_reason" in (folder / "journal.md").read_text()
+    assert request(port, "POST", "/api/journal", {"text": "   "}) == 400
+    assert request(port, "POST", "/api/journal", {"text": 5}) == 400
+    assert request(port, "POST", "/api/journal", ["text"]) == 400
+    assert request(port, "POST", "/api/journal", {"text": "x"}, {"Origin": "https://attacker.example"}) == 403

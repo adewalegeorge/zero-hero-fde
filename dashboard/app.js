@@ -442,6 +442,7 @@
     setSync();
     bind(view, parts);
     if (view === "references") loadReferencesMarkdown();
+    if (view === "progress") loadJournal();
   }
 
   // ---------------------------------------------------------------- overview
@@ -1014,7 +1015,90 @@
       '<div class="progress-layout">' +
       UI.panel("Lab test results", '<div class="table-wrap"><table class="data"><thead><tr><th>Day</th><th>Lab</th><th>Tests</th><th>Status</th><th>Runs</th><th>First passed</th></tr></thead><tbody>' +
         rows + '</tbody></table></div><p class="small muted">From <code>progress/progress.json</code>, written by <code>fde.py</code>.</p>') +
-      UI.panel("Activity", activityChart()) + "</div>";
+      UI.panel("Activity", activityChart()) + "</div>" +
+      '<div class="journal-layout">' +
+      UI.panel("Add to your journal", '<div class="field"><label for="journal-text">What did you learn, decide, or get stuck on?</label>' +
+        '<textarea id="journal-text" maxlength="2000" required aria-describedby="journal-text-error journal-text-hint"></textarea>' +
+        '<p class="field-error" id="journal-text-error" hidden></p>' +
+        '<p class="small muted" id="journal-text-hint">Saved to <code>progress/journal.md</code>, the same file <code>python3 fde.py log</code> writes. Each entry is one line, so line breaks become spaces.</p></div>' +
+        UI.button("Add entry", { attrs: { id: "journal-add" } })) +
+      UI.panel("Journal", '<div id="journal-list">' + journalList() + "</div>") + "</div>";
+  }
+
+  // ---------------------------------------------------------------- journal
+
+  var journalMd = null; // progress/journal.md, or "" when it doesn't exist yet.
+  function loadJournal() {
+    return fetch("../progress/journal.md", { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.text() : ""; })
+      .catch(function () { return null; })
+      .then(function (md) {
+        journalMd = md;
+        var el = document.getElementById("journal-list");
+        if (el) el.innerHTML = journalList();
+      });
+  }
+  // Reads the entries fde.py writes: "## 2026-12-14 (program day 1)" headings,
+  // then "- 09:05 text" items. Other lines, such as edits made by hand, join the
+  // entry above them.
+  function parseJournal(md) {
+    var groups = [], g = null;
+    (md || "").split("\n").forEach(function (line) {
+      var m;
+      if ((m = line.match(/^##\s+(\d{4}-\d{2}-\d{2})(?:.*program day (\d+))?/))) {
+        g = { date: m[1], day: m[2] ? parseInt(m[2], 10) : null, entries: [] };
+        groups.push(g);
+      } else if (g && (m = line.match(/^\s*[-*]\s+(?:(\d{1,2}:\d{2})\s+)?(.*)/))) {
+        g.entries.push({ time: m[1] || "", text: m[2] });
+      } else if (g && line.trim() && !/^#\s/.test(line)) {
+        if (g.entries.length) g.entries[g.entries.length - 1].text += " " + line.trim();
+        else g.entries.push({ time: "", text: line.trim() });
+      }
+    });
+    return groups;
+  }
+  // Journal dates and day notes in one list, newest first. A day's notes sit
+  // under its newest journal date, or under the day alone if it has none.
+  function journalList() {
+    if (journalMd === null) return '<p class="muted">Loading <code>progress/journal.md</code>...</p>';
+    var groups = parseJournal(journalMd);
+    days.forEach(function (d) {
+      var note = (state.notes[d.id] || "").trim();
+      if (!note) return;
+      var home = groups.filter(function (g) { return g.day === d.day_number; }).sort(function (a, b) { return b.date.localeCompare(a.date); })[0];
+      if (home) home.notes = note;
+      else groups.push({ date: null, day: d.day_number, entries: [], notes: note });
+    });
+    if (!groups.length) return UI.emptyState("No entries yet", "Add one here, or run python3 fde.py log \"What I learned today\".");
+    groups.sort(function (a, b) { return (b.date || "").localeCompare(a.date || "") || (b.day || 0) - (a.day || 0); });
+    return '<ol class="journal">' + groups.map(function (g) {
+      var d = days.filter(function (x) { return x.day_number === g.day; })[0];
+      var title = (g.date ? fmt(parseDay(g.date), true) : "Day notes") +
+        (d ? ' · <a href="' + dayHref(d, "notes") + '">Day ' + d.day_number + ", " + esc(d.title) + "</a>" : "");
+      return '<li><h3>' + title + "</h3>" +
+        (g.entries.length ? '<ul class="journal-entries">' + g.entries.map(function (e) {
+          return "<li>" + (e.time ? '<span class="journal-time">' + esc(e.time) + "</span> " : "") + rich(e.text) + "</li>";
+        }).join("") + "</ul>" : "") +
+        (g.notes ? '<div class="journal-notes"><p class="small muted">Your notes for day ' + g.day + "</p>" +
+          g.notes.split(/\n\s*\n/).map(function (para) { return "<p>" + esc(para).replace(/\n/g, "<br>") + "</p>"; }).join("") + "</div>" : "") +
+        "</li>";
+    }).join("") + "</ol>";
+  }
+  function addJournal() {
+    var box = document.getElementById("journal-text");
+    var text = box.value.trim();
+    if (!text) { fieldError("journal-text", "Write something first."); box.focus(); return; }
+    fieldError("journal-text", "");
+    fetch("../api/journal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text }) })
+      .then(function (r) {
+        if (!r.ok) throw new Error(r.status);
+        box.value = "";
+        toast("Added to your journal");
+        return loadJournal();
+      })
+      .catch(function () {
+        fieldError("journal-text", "Couldn't save the entry. Check that python3 fde.py is still running, then try again.");
+      });
   }
   function activityChart() {
     // Counts lab test runs per calendar day from progress.json history, if any.
@@ -1292,6 +1376,10 @@
       });
     }
 
+    if (view === "progress") {
+      var ja = document.getElementById("journal-add");
+      if (ja) ja.addEventListener("click", addJournal);
+    }
     if (view === "settings") {
       var sn = document.getElementById("save-name");
       if (sn) sn.addEventListener("click", function () {
