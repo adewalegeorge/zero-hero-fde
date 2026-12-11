@@ -98,6 +98,9 @@ nothing. To try your code against Claude:
 
 Live calls cost money. The default model is `claude-opus-5-5`.
 
+Keep your API key out of the repository. Export it from your shell profile, or
+put it in a `.env` file, which Git ignores. Never paste it into a lab file.
+
 ## Where your progress lives
 
 - `progress/progress.json`: lab test results, written by `fde.py`.
@@ -123,3 +126,15 @@ Academy (`anthropic.skilljar.com`) and are open to people at Claude Partner
 Network organizations. Seven of the path's courses are also free for everyone on
 Claude Academy (`academy.claude.com`), and the curriculum links there. For the
 three partner-only courses, each day names a public substitute.
+
+## License
+
+- The software is under the [MIT License](LICENSE). That covers `fde.py`,
+  `dashboard/`, `tests/`, and the lab code in `labs/`.
+- The written content is under the
+  [Creative Commons Attribution 4.0 International License](LICENSE-CONTENT).
+  That covers `curriculum/`, `docs/`, and each lab's `README.md` and
+  `SOLUTION.md`.
+
+Anthropic and Claude are trademarks of Anthropic, PBC. The material this
+project links to keeps its owners' terms.
