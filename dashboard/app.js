@@ -440,6 +440,9 @@
     else { view = "home"; html = viewHome(); }
     renderShell(view);
     document.getElementById("view").innerHTML = html;
+    // Each view gets its own tab title, so screen readers and browser history name the page.
+    var h1 = document.querySelector("#view h1");
+    document.title = (h1 ? h1.textContent.trim() + " · " : "") + "FDE learning environment";
     setSync();
     bind(view, parts);
     if (view === "references") loadReferencesMarkdown();
@@ -550,7 +553,7 @@
     var t = todayNumber();
 
     var hero = '<section class="hero" data-week="' + n + '"><div><div class="row">' + weekTag(n) + UI.tag(done + " of " + wd.length + " days done") + "</div>" +
-      "<h1>" + esc(w.title) + "</h1><p>" + rich(w.theme || "") + '</p><div style="max-width:560px;margin-top:var(--s5)">' +
+      "<h2>" + esc(w.title) + "</h2><p>" + rich(w.theme || "") + '</p><div style="max-width:560px;margin-top:var(--s5)">' +
       UI.progressBar("Progress", done, wd.length, "days") + '</div></div><div class="hero-actions">' +
       UI.button(done >= wd.length ? "Review the week" : "Continue", { href: continueHref(n) }) + "</div></section>";
 
@@ -808,11 +811,11 @@
           var my = state.scenarios[x.id] || {}, sc = scenarioScore(x, my);
           if (!openAfter(scenarioGate(x.week))) {
             return '<article class="week-card scenario-card is-locked" data-week="' + x.week + '"><header>' + weekTag(x.week) +
-              '<span class="tag">' + UI.icon("lock") + "Locked</span></header><div><h3>" + esc(x.title) + "</h3><p>" + esc(scenarioLockReason(x.week)) + "</p></div></article>";
+              '<span class="tag">' + UI.icon("lock") + "Locked</span></header><div><h2>" + esc(x.title) + "</h2><p>" + esc(scenarioLockReason(x.week)) + "</p></div></article>";
           }
           return '<a class="week-card scenario-card" data-week="' + x.week + '" href="#/scenarios/' + esc(x.id) + '"><header>' + weekTag(x.week) +
             UI.tag(x.difficulty === "stretch" ? "Stretch" : "Core", x.difficulty === "stretch" ? "warning" : null) + "</header>" +
-            "<div><h3>" + esc(x.title) + "</h3><p>" + rich(x.customer || "") + '</p></div><div class="spacer"></div>' +
+            "<div><h2>" + esc(x.title) + "</h2><p>" + rich(x.customer || "") + '</p></div><div class="spacer"></div>' +
             UI.progressBar("Self-score", sc.got, sc.max, "points") + "<footer>" + (my.answer ? UI.tag("Attempted") : UI.tag("Not attempted")) +
             '<span class="btn btn--primary">' + (my.answer ? "Continue" : "Start") + "</span></footer></a>";
         }).join("") + "</div>";
@@ -1052,7 +1055,7 @@
     function close() { if (lst) { out.push("</" + lst + ">"); lst = null; } }
     md.split("\n").forEach(function (line) {
       var m;
-      if ((m = line.match(/^(#{1,3})\s+(.*)/))) { close(); out.push("<h" + (m[1].length + 1) + ">" + inline(m[2]) + "</h" + (m[1].length + 1) + ">"); }
+      if ((m = line.match(/^(#{1,3})\s+(.*)/))) { close(); out.push("<h" + m[1].length + ">" + inline(m[2]) + "</h" + m[1].length + ">"); }
       else if ((m = line.match(/^\s*[-*]\s+(.*)/))) { if (lst !== "ul") { close(); out.push("<ul>"); lst = "ul"; } out.push("<li>" + inline(m[1]) + "</li>"); }
       else if ((m = line.match(/^\s*\d+\.\s+(.*)/))) { if (lst !== "ol") { close(); out.push("<ol>"); lst = "ol"; } out.push("<li>" + inline(m[1]) + "</li>"); }
       else if (line.trim() === "") { close(); }
@@ -1615,7 +1618,13 @@
       bindShell();
       render();
       document.body.classList.remove("is-loading");
-      window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
+      window.addEventListener("hashchange", function () {
+        render();
+        window.scrollTo(0, 0);
+        // Moves focus to the new page's heading, so screen readers announce the page change.
+        var h1 = document.querySelector("#view h1");
+        if (h1) { h1.setAttribute("tabindex", "-1"); h1.focus({ preventScroll: true }); }
+      });
       // Skips checks while the tab is hidden, and checks at once when you come back.
       setInterval(function () { if (!document.hidden) refreshProgress(false); }, POLL_MS);
       document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshProgress(false); });
