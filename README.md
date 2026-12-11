@@ -11,6 +11,8 @@ domains of the **Claude Certified Architect – Foundations** exam.
 Every day is a customer story with goals, ordered readings, steps, a lab with
 automated tests, a quiz, and a solution walkthrough you open after you try.
 
+![The dashboard overview: cards for the three weeks with progress bars, an Up next list of days with dates and lab types, the next milestone, and an On track status chip.](docs/images/dashboard.jpg)
+
 ## What's inside
 
 | Part | Where | What it does |
