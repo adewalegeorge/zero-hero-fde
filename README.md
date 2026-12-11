@@ -1,7 +1,9 @@
 # Zero to hero: Claude forward deployed engineer
 
-A 21-day learning environment that takes you from first API call to running a
-customer pilot with Claude. It follows the order of Anthropic Academy's
+A self-paced learning environment that takes you from first API call to running
+a customer pilot with Claude. The program has 21 study days. You choose when it
+ends and which days of the week you study, and the dashboard spreads the study
+days across your calendar. It follows the order of Anthropic Academy's
 **Claude Forward Deployed Engineer** learning path, and it drills the five
 domains of the **Claude Certified Architect – Foundations** exam.
 
@@ -12,7 +14,7 @@ automated tests, a quiz, and a solution walkthrough you open after you try.
 
 | Part | Where | What it does |
 |---|---|---|
-| Curriculum | `curriculum/` | 21 days of stories, goals, readings, steps, quizzes, and solutions, plus customer scenarios and exam-style questions. |
+| Curriculum | `curriculum/` | 21 study days of stories, goals, readings, steps, quizzes, and solutions, plus customer scenarios and exam-style questions. |
 | Labs | `labs/` | 18 hands-on labs. You edit `exercise.py`; tests check your work offline. |
 | Progress watcher | `fde.py` | Runs your tests, records results, and compares your progress with the calendar. |
 | Dashboard | `dashboard/` | Interactive view of the plan: checklists, quizzes, scenarios, mock exam, progress, and a review of the questions you got wrong. |
