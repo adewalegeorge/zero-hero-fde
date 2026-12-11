@@ -392,3 +392,24 @@ def test_server_reports_the_app_version(server):
     body = json.loads(conn.getresponse().read())
     conn.close()
     assert body["version"] == fde.app_version() and body["watching"] is False
+
+
+# ---------------------------------------------------------------- live credentials
+
+
+def test_env_file_sets_missing_variables_without_overriding_the_shell(tmp_path, monkeypatch):
+    from labs.common import live
+
+    env = tmp_path / ".env"
+    env.write_text('# comment\n\nexport FDE_TEST_A="quoted"\nFDE_TEST_B=plain\nFDE_TEST_C=\nFDE_TEST_D=from-file\nnot a pair\n')
+    for k in ("FDE_TEST_A", "FDE_TEST_B", "FDE_TEST_C"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("FDE_TEST_D", "from-shell")
+    live.load_env(str(env))
+    assert os.environ["FDE_TEST_A"] == "quoted"
+    assert os.environ["FDE_TEST_B"] == "plain"
+    assert "FDE_TEST_C" not in os.environ
+    assert os.environ["FDE_TEST_D"] == "from-shell"
+    for k in ("FDE_TEST_A", "FDE_TEST_B"):
+        monkeypatch.delenv(k)
+    live.load_env(str(tmp_path / "missing.env"))
