@@ -716,6 +716,11 @@ def make_server(args, watching=False):
         def log_message(self, *a):
             pass
 
+        def list_directory(self, path):
+            # A folder listing would show .git and other project files.
+            self.send_error(404)
+            return None
+
         def refuse_foreign_host(self):
             if is_local(self.headers.get("Host", ""), self.server.server_address[1]):
                 return False
@@ -747,6 +752,12 @@ def make_server(args, watching=False):
 
         def do_GET(self):
             if self.refuse_foreign_host():
+                return
+            if self.path.split("?")[0] == "/":
+                self.send_response(302)
+                self.send_header("Location", "/dashboard/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
                 return
             if self.path != "/api/status":
                 http.server.SimpleHTTPRequestHandler.do_GET(self)
