@@ -1583,6 +1583,7 @@
     var view = document.getElementById("view");
     if (location.protocol === "file:") {
       view.innerHTML = UI.panel("Start the local server", "<p>Browsers block the dashboard from reading local files. In the project folder, run <code>python3 fde.py</code>.</p>");
+      document.body.classList.remove("is-loading");
       return;
     }
     fetchJSON("../curriculum/program.json").then(function (p) {
@@ -1613,12 +1614,14 @@
     }).then(function () {
       bindShell();
       render();
+      document.body.classList.remove("is-loading");
       window.addEventListener("hashchange", function () { render(); window.scrollTo(0, 0); });
       // Skips checks while the tab is hidden, and checks at once when you come back.
       setInterval(function () { if (!document.hidden) refreshProgress(false); }, POLL_MS);
       document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshProgress(false); });
     }).catch(function (e) {
       view.innerHTML = UI.panel("Couldn't load the curriculum", "<p>" + esc(e.message) + "</p>");
+      document.body.classList.remove("is-loading");
     });
   }
 
