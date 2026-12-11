@@ -7,8 +7,17 @@ __pycache__/
 progress/*
 !progress/.gitkeep
 
-# Local tool state and editor files.
-.claude/
+# Local tool state and editor files. Only the root .claude folder is ignored:
+# the lab fixtures keep their own .claude folders.
+/.claude/
 .DS_Store
 .venv/
+
+# Secrets. Keep API keys in your shell profile or a .env file, never in the repo.
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+.dev.vars
+secrets/
