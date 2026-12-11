@@ -352,6 +352,18 @@ def test_server_refuses_requests_for_other_host_names(server):
 
 
 
+def test_server_sends_the_root_to_the_dashboard_and_hides_folder_listings(server):
+    port, _ = server
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    conn.request("GET", "/", headers={"Host": "localhost:%d" % port})
+    response = conn.getresponse()
+    conn.close()
+    assert response.status == 302 and response.getheader("Location") == "/dashboard/"
+    assert request(port, "GET", "/dashboard/") == 200
+    assert request(port, "GET", "/curriculum/") == 404
+    assert request(port, "GET", "/.git/") == 404
+
+
 def test_server_adds_journal_entries(server):
     port, folder = server
     assert request(port, "POST", "/api/journal", {"text": "Learned about stop_reason"}) == 204
