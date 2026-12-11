@@ -3,9 +3,14 @@
 html { scroll-behavior: smooth; }
 .skip { position: absolute; left: -999px; top: 8px; z-index: 50; background: var(--surface); color: var(--ink); padding: var(--s2) var(--s4); border-radius: var(--r-control); }
 .skip:focus { left: 8px; }
+/* Headings and the main area take focus only so screen readers announce them; they aren't controls. */
+.ui h1[tabindex="-1"]:focus, .ui main[tabindex="-1"]:focus { box-shadow: none; outline: none; }
 
 .canvas { position: relative; padding: clamp(20px, 2.4vw, 48px) clamp(16px, 2.8vw, 56px); }
-.page { max-width: 1920px; margin: 0 auto; }
+/* The canvas fills the window, and the footer stays at the bottom on short pages. */
+.canvas { display: flex; flex-direction: column; }
+.page { max-width: 1920px; width: 100%; margin: 0 auto; flex: 1; display: flex; flex-direction: column; }
+#view { flex: 1; }
 .ui code { font-family: var(--font-mono); font-size: 0.88em; background: rgba(22, 22, 22, 0.06); padding: 1px 6px; border-radius: 6px; }
 .ui h1, .ui h2, .ui h3 { font-weight: 500; letter-spacing: -0.01em; }
 :where(.ui a) { color: var(--accent-text); }
@@ -21,6 +26,16 @@ html { scroll-behavior: smooth; }
 .sync { margin-top: var(--s6); font-size: var(--fs-small); color: var(--ink-muted); display: flex; gap: var(--s2) var(--s4); flex-wrap: wrap; justify-content: space-between; }
 .sync .credit { flex-basis: 100%; padding-top: var(--s3); border-top: var(--border-soft); }
 .loading { color: var(--ink-muted); }
+
+/* Startup: a centred loading screen, with the footer hidden until the first page renders. */
+.is-loading .sync, .is-loading #topbar { display: none; }
+#view:has(> .loading-screen) { display: flex; }
+.loading-screen { flex: 1; min-height: 60vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s4); text-align: center; }
+.loading-screen .loading { margin: 0; }
+.loading-mark { width: 56px; height: 56px; }
+.loading-spinner { width: 32px; height: 32px; border: 3px solid rgba(22, 22, 22, 0.12); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .loading-spinner { animation-duration: 2.4s; } }
 
 /* Forms. */
 .ui input[type="date"], .ui input[type="number"], .ui input[type="text"], .ui select, .ui textarea {
@@ -77,7 +92,7 @@ html { scroll-behavior: smooth; }
 
 /* Hero band: a week-colored header for week, day, and scenario pages. */
 .hero { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); padding: var(--s6); border: var(--border); border-radius: var(--r-card); background: var(--week, var(--surface)); margin-bottom: var(--s5); }
-.hero h1 { margin: var(--s3) 0 var(--s2); font-size: clamp(28px, 2.4vw, 40px); line-height: 1.15; }
+.hero h1, .hero h2 { margin: var(--s3) 0 var(--s2); font-size: clamp(28px, 2.4vw, 40px); line-height: 1.15; }
 .hero p { margin: 0; max-width: 80ch; }
 .hero-actions { display: flex; gap: var(--s2); align-items: flex-start; justify-content: flex-end; flex-wrap: wrap; }
 @media (min-width: 1101px) {
@@ -124,7 +139,7 @@ html { scroll-behavior: smooth; }
 .reading-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); }
 .reading { display: flex; gap: var(--s3); padding: var(--s5); border: var(--border); border-radius: 20px; background: var(--surface); }
 .reading.is-done { background: #f1f8f3; }
-.reading input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--ink); flex: none; }
+.reading input { width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--ink); flex: none; }
 .reading a { font-size: 17px; font-weight: 500; }
 .reading p { margin: var(--s2) 0 0; color: var(--ink-muted); font-size: var(--fs-small); line-height: 1.5; }
 .reading .row { margin-top: var(--s3); }
@@ -281,7 +296,7 @@ mark { background: var(--yellow); border-radius: 4px; padding: 0 2px; }
   .status-chip { padding: 8px 12px; font-size: 14px; }
   .status-chip .icon { width: 18px; height: 18px; }
   .panel, .hero, .feature, .stat { padding: var(--s5) var(--s4); }
-  .hero h1 { font-size: 26px; }
+  .hero h1, .hero h2 { font-size: 26px; }
   .hero-actions { justify-content: flex-start; }
   .section-head h1, .section-head h2 { font-size: 28px; }
   .week-card { min-height: 0; }
@@ -301,5 +316,7 @@ mark { background: var(--yellow); border-radius: 4px; padding: 0 2px; }
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23161616' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 14px center; background-size: 18px;
 }
-.ui select:focus-visible, .ui input:focus-visible, .ui textarea:focus-visible { outline: none; box-shadow: var(--focus); }
+.ui select:focus-visible, .ui input:focus-visible, .ui textarea:focus-visible { box-shadow: var(--focus); }
+/* The import file picker is hidden, so its visible label shows the focus ring. */
+.ui label.btn:has(+ input:focus-visible) { box-shadow: var(--focus); }
 .ui input[type="date"], .ui input[type="number"], .ui input[type="text"] { min-height: 46px; }

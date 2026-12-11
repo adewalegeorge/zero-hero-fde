@@ -1,0 +1,26 @@
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+
+Copyright (c) 2026 Kinetech Lab
+
+The written learning content in this repository is licensed under the Creative
+Commons Attribution 4.0 International License. This covers:
+
+- curriculum/: the day stories, goals, steps, quizzes, solution walkthroughs,
+  customer scenarios, and exam-style practice questions.
+- docs/: the roadmap, the design notes, and the reference list.
+- The SOLUTION.md and README.md files in labs/.
+
+You may share and adapt this content for any purpose, including commercially,
+as long as you give appropriate credit, link to the license, and indicate
+whether you made changes.
+
+Full license text: https://creativecommons.org/licenses/by/4.0/legalcode
+Summary: https://creativecommons.org/licenses/by/4.0/
+
+The software in this repository, including fde.py, dashboard/, tests/, and the
+lab code in labs/, is licensed separately under the MIT License. See LICENSE.
+
+This license covers only original work in this repository. Material it links
+to, such as Anthropic documentation, courses, and articles, belongs to its
+owners and keeps its own terms. Anthropic and Claude are trademarks of
+Anthropic, PBC. This project isn't affiliated with or endorsed by Anthropic.

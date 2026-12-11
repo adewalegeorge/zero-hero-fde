@@ -7,8 +7,20 @@ __pycache__/
 progress/*
 !progress/.gitkeep
 
-# Local tool state and editor files.
-.claude/
+# Personal Claude Code settings and notes. The shared CLAUDE.md, .claude/rules/,
+# and .claude/settings.json are part of the project.
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Editor and environment files.
 .DS_Store
 .venv/
+
+# Secrets. Keep API keys in your shell profile or a .env file, never in the repo.
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+.dev.vars
+secrets/

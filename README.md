@@ -1,7 +1,10 @@
 # Zero to hero: Claude forward deployed engineer
 
-A 21-day learning environment that takes you from first API call to running a
-customer pilot with Claude. It follows the order of Anthropic Academy's
+A self-paced learning environment that takes you from first API call to running
+a customer pilot with Claude. The suggested pace is 21 study days, but you set
+your own: choose when the program ends, which days of the week you study, and how
+many hours a day. The dashboard fits the lessons to your calendar, so with longer
+sessions you can finish in fewer days. It follows the order of Anthropic Academy's
 **Claude Forward Deployed Engineer** learning path, and it drills the five
 domains of the **Claude Certified Architect – Foundations** exam.
 
@@ -12,7 +15,7 @@ automated tests, a quiz, and a solution walkthrough you open after you try.
 
 | Part | Where | What it does |
 |---|---|---|
-| Curriculum | `curriculum/` | 21 days of stories, goals, readings, steps, quizzes, and solutions, plus customer scenarios and exam-style questions. |
+| Curriculum | `curriculum/` | 21 lessons of stories, goals, readings, steps, quizzes, and solutions, plus customer scenarios and exam-style questions. |
 | Labs | `labs/` | 18 hands-on labs. You edit `exercise.py`; tests check your work offline. |
 | Progress watcher | `fde.py` | Runs your tests, records results, and compares your progress with the calendar. |
 | Dashboard | `dashboard/` | Interactive view of the plan: checklists, quizzes, scenarios, mock exam, progress, and a review of the questions you got wrong. |
@@ -32,8 +35,9 @@ It does the following:
 
 - Sets your start date to today the first time you run it.
 - Prints today's day number, title, and lab file.
-- Opens the dashboard in your browser at `http://localhost:8021/dashboard/`, or
-  the next free port.
+- Opens the dashboard in your browser at `http://localhost:8021/`, or the next
+  free port. The address redirects to `/dashboard/`. The server shows only the
+  files the dashboard needs: folder listings are turned off.
 - Watches every lab and reruns its tests each time you save a file. The
   dashboard shows the new results within 5 seconds.
 
@@ -89,10 +93,20 @@ The labs run offline against a fake client, so you need no API key and spend
 nothing. To try your code against Claude:
 
 1. Use Python 3.10 or later and run `pip install anthropic`.
-2. Sign in with `ant auth login`, or export `ANTHROPIC_API_KEY`.
+2. Set up credentials in one of three ways:
+   - Run `ant auth login`. This keeps your key out of every file.
+   - Add `export ANTHROPIC_API_KEY="your-key"` to your shell profile, such as
+     `~/.zshrc`, and open a new terminal.
+   - Run `cp .env.example .env` in the project folder. Then open `.env` and put
+     your key after `ANTHROPIC_API_KEY=`. Live tests read this file. A key
+     exported in your shell takes priority over it.
 3. Run a lab's live tests: `FDE_LIVE=1 python3 fde.py test w1d1`.
 
 Live calls cost money. The default model is `claude-opus-5-5`.
+
+Git ignores `.env`, so your key stays on your machine. Keep `.env.example`
+without a key: Git tracks it, so anything you put there becomes public. Never
+paste a key into a lab file or any other file that Git tracks.
 
 ## Where your progress lives
 
@@ -119,3 +133,15 @@ Academy (`anthropic.skilljar.com`) and are open to people at Claude Partner
 Network organizations. Seven of the path's courses are also free for everyone on
 Claude Academy (`academy.claude.com`), and the curriculum links there. For the
 three partner-only courses, each day names a public substitute.
+
+## License
+
+- The software is under the [MIT License](LICENSE). That covers `fde.py`,
+  `dashboard/`, `tests/`, and the lab code in `labs/`.
+- The written content is under the
+  [Creative Commons Attribution 4.0 International License](LICENSE-CONTENT).
+  That covers `curriculum/`, `docs/`, and each lab's `README.md` and
+  `SOLUTION.md`.
+
+Anthropic and Claude are trademarks of Anthropic, PBC. The material this
+project links to keeps its owners' terms.

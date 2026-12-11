@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="ui/components.css">
   <link rel="stylesheet" href="app.css">
 </head>
-<body class="ui">
+<body class="ui is-loading">
   <a class="skip" href="#main">Skip to content</a>
   <div class="shell">
     <div id="rail"></div>
@@ -18,7 +18,13 @@
         <div id="topbar"></div>
         <div id="alerts" class="popover" role="dialog" aria-label="Alerts" hidden></div>
         <div id="update-bar" class="update-bar" role="status" hidden></div>
-        <div id="view"><p class="loading">Loading the curriculum...</p></div>
+        <div id="view">
+          <div class="loading-screen" role="status">
+            <img class="loading-mark" src="ui/logo-mark.svg" alt="" width="56" height="56">
+            <span class="loading-spinner" aria-hidden="true"></span>
+            <p class="loading">Loading the curriculum...</p>
+          </div>
+        </div>
         <footer class="sync">
           <span id="sync-status">Test results: not loaded</span>
           <span id="sync-hint"></span>
