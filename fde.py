@@ -68,6 +68,17 @@ def dim(t):
     return color(t, "2")
 
 
+def link(url):
+    """Shows a URL in bold green, as a clickable link in terminals that support links.
+
+    The URL stays visible as text, so terminals without link support can still
+    detect it, and you can copy it.
+    """
+    if not USE_COLOR:
+        return url
+    return "\033]8;;%s\033\\%s\033]8;;\033\\" % (url, color(url, "1;32"))
+
+
 # ---------------------------------------------------------------------------
 # Data loading
 
@@ -874,8 +885,19 @@ def open_browser(url, args):
     import threading
     import webbrowser
 
-    if "--no-open" not in args:
-        threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    if "--no-open" in args:
+        print("Open the dashboard: %s" % link(url))
+        return
+
+    def opened():
+        # Repeats the link after the browser opens, in case the start-up
+        # lines have scrolled away or the browser didn't open.
+        if webbrowser.open(url):
+            print("Opened the dashboard in your browser: %s" % link(url))
+        else:
+            print("Open the dashboard in your browser: %s" % link(url))
+
+    threading.Timer(0.5, opened).start()
 
 
 def cmd_serve(args):
@@ -883,7 +905,7 @@ def cmd_serve(args):
     if httpd is None:
         return 1
     with httpd:
-        print("Dashboard: %s" % bold(url))
+        print("Dashboard: %s" % link(url))
         print("Tip: run 'python3 fde.py' instead to get the dashboard and the test watcher together.")
         print("Press Ctrl+C to stop.")
         open_browser(url, args)
@@ -916,7 +938,7 @@ def cmd_study(args):
     lab = (day or {}).get("lab") or {}
     if lab.get("path"):
         print("Lab:        %s" % bold(os.path.join(lab["path"], "exercise.py")))
-    print("Dashboard:  %s" % bold(url))
+    print("Dashboard:  %s" % link(url))
     print("Full plan:  python3 fde.py today")
     if not load_plan():
         print(yellow("New here? The dashboard opens on a short setup screen that builds your schedule."))
