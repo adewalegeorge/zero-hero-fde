@@ -93,13 +93,20 @@ The labs run offline against a fake client, so you need no API key and spend
 nothing. To try your code against Claude:
 
 1. Use Python 3.10 or later and run `pip install anthropic`.
-2. Sign in with `ant auth login`, or export `ANTHROPIC_API_KEY`.
+2. Set up credentials in one of three ways:
+   - Run `ant auth login`. This keeps your key out of every file.
+   - Add `export ANTHROPIC_API_KEY="your-key"` to your shell profile, such as
+     `~/.zshrc`, and open a new terminal.
+   - Run `cp .env.example .env` in the project folder. Then open `.env` and put
+     your key after `ANTHROPIC_API_KEY=`. Live tests read this file. A key
+     exported in your shell takes priority over it.
 3. Run a lab's live tests: `FDE_LIVE=1 python3 fde.py test w1d1`.
 
 Live calls cost money. The default model is `claude-opus-5-5`.
 
-Keep your API key out of the repository. Export it from your shell profile, or
-put it in a `.env` file, which Git ignores. Never paste it into a lab file.
+Git ignores `.env`, so your key stays on your machine. Keep `.env.example`
+without a key: Git tracks it, so anything you put there becomes public. Never
+paste a key into a lab file or any other file that Git tracks.
 
 ## Where your progress lives
 

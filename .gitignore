@@ -7,9 +7,12 @@ __pycache__/
 progress/*
 !progress/.gitkeep
 
-# Local tool state and editor files. Only the root .claude folder is ignored:
-# the lab fixtures keep their own .claude folders.
-/.claude/
+# Personal Claude Code settings and notes. The shared CLAUDE.md, .claude/rules/,
+# and .claude/settings.json are part of the project.
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Editor and environment files.
 .DS_Store
 .venv/
 
