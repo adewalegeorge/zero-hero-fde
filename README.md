@@ -106,23 +106,6 @@ Live calls cost money. The default model is `claude-opus-5-5`.
   losing work. You can also back them up from **Settings** with
   **Export**.
 
-## Accessibility
-
-The dashboard aims to meet the Web Content Accessibility Guidelines (WCAG) 2.2
-at level AA:
-
-- Every page has one `h1`, headings in order, and its own browser tab title.
-- When you move to another page, focus moves to its heading, so screen readers
-  announce the change.
-- A skip link, labelled navigation, and labelled icons and controls.
-- A focus ring with a white inner ring and a dark outer ring, visible on every
-  background. In Windows contrast themes, the system highlight colour replaces it.
-- Text colours meet the 4.5:1 contrast ratio, and checkboxes are at least 24 by
-  24 pixels.
-- Tabs work with the arrow keys, and Escape closes the alerts list.
-- When you turn on reduced motion in your system settings, smooth scrolling
-  turns off and the loading spinner slows down.
-
 ## About the sources
 
 The program is built from Anthropic's public learning material: Anthropic
