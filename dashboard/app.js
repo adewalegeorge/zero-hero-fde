@@ -523,7 +523,7 @@
 
   function milestoneCard(n, filter) {
     if (n == null) {
-      return UI.featureCard({ eyebrow: "Get started", tag: "21 study days", title: "Build your study plan",
+      return UI.featureCard({ eyebrow: "Get started", tag: "Suggested: 21 days", title: "Build your study plan",
         note: "Tell the program how long you have and when you study. It builds your schedule.", cta: "Set up my plan", href: "#/welcome" });
     }
     var m = days.filter(function (d) { return d.type !== "lab" && !dayDone(d) && (filter === "all" || d.week === filter); })[0];
