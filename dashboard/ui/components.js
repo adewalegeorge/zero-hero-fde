@@ -136,7 +136,7 @@
     return '<article class="week-card" data-week="' + esc(w.week) + '" aria-labelledby="wk' + esc(w.week) + '">' +
       "<header>" + tag(w.theme, w.week === 1 ? "ink" : w.week === 2 ? "yellow" : "purple") +
       bookmark("week-" + w.week, w.bookmarked, "week " + w.week) + "</header>" +
-      '<div><h3 id="wk' + esc(w.week) + '">' + esc(w.title) + "</h3>" + (w.summary ? "<p>" + esc(w.summary) + "</p>" : "") + "</div>" +
+      '<div><h2 id="wk' + esc(w.week) + '">' + esc(w.title) + "</h2>" + (w.summary ? "<p>" + esc(w.summary) + "</p>" : "") + "</div>" +
       '<div class="spacer"></div>' + progressBar("Progress", w.done, w.total, "days") +
       "<footer>" + dotStack(w.dots || [], 3, "Week " + w.week + " days") +
       button(w.done >= w.total ? "Review" : "Continue", { href: w.href }) + "</footer></article>";
@@ -159,7 +159,7 @@
   // f: {eyebrow, tag, title, note, tags, dots, cta, href}
   function featureCard(f) {
     return '<section class="feature" aria-label="' + esc(f.eyebrow) + '"><p class="eyebrow">' + esc(f.eyebrow) + "</p>" +
-      "<div>" + (f.tag ? tag(f.tag, "yellow") : "") + "</div><h3>" + esc(f.title) + "</h3>" +
+      "<div>" + (f.tag ? tag(f.tag, "yellow") : "") + "</div><h2>" + esc(f.title) + "</h2>" +
       (f.note ? "<small>" + esc(f.note) + "</small>" : "") +
       (f.tags ? '<div class="feature-tags">' + f.tags.map(function (x) { return tag(x); }).join("") + "</div>" : "") +
       (f.dots ? dotStack(f.dots, 3, f.note) : "") +

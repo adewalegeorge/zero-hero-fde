@@ -64,7 +64,8 @@
   --s6: 32px;
   --s7: 40px;
 
-  --focus: 0 0 0 3px var(--accent);
+  /* A white ring inside a dark ring stays visible on every background, light or dark. */
+  --focus: 0 0 0 2px var(--surface), 0 0 0 5px var(--ink);
 }
 
 /* High-density screens draw a crisp 1.5 px line, which matches the reference. */

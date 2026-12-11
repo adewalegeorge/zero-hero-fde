@@ -32,8 +32,9 @@ It does the following:
 
 - Sets your start date to today the first time you run it.
 - Prints today's day number, title, and lab file.
-- Opens the dashboard in your browser at `http://localhost:8021/dashboard/`, or
-  the next free port.
+- Opens the dashboard in your browser at `http://localhost:8021/`, or the next
+  free port. The address redirects to `/dashboard/`. The server shows only the
+  files the dashboard needs: folder listings are turned off.
 - Watches every lab and reruns its tests each time you save a file. The
   dashboard shows the new results within 5 seconds.
 
@@ -104,6 +105,23 @@ Live calls cost money. The default model is `claude-opus-5-5`.
   dashboard, the newer of the two copies wins, so you can switch browsers without
   losing work. You can also back them up from **Settings** with
   **Export**.
+
+## Accessibility
+
+The dashboard aims to meet the Web Content Accessibility Guidelines (WCAG) 2.2
+at level AA:
+
+- Every page has one `h1`, headings in order, and its own browser tab title.
+- When you move to another page, focus moves to its heading, so screen readers
+  announce the change.
+- A skip link, labelled navigation, and labelled icons and controls.
+- A focus ring with a white inner ring and a dark outer ring, visible on every
+  background. In Windows contrast themes, the system highlight colour replaces it.
+- Text colours meet the 4.5:1 contrast ratio, and checkboxes are at least 24 by
+  24 pixels.
+- Tabs work with the arrow keys, and Escape closes the alerts list.
+- When you turn on reduced motion in your system settings, smooth scrolling
+  turns off and the loading spinner slows down.
 
 ## About the sources
 
